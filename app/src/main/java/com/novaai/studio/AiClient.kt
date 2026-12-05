@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object AiClient {
-    fun generateStory(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    fun generateStory(baseUrl: String, model: String, apiKey: String, prompt: String, sceneCount: Int = 20): String {
         val endpoint = baseUrl.trim().trimEnd('/') +
             if (baseUrl.trim().endsWith("/chat/completions")) "" else "/chat/completions"
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -22,7 +22,7 @@ object AiClient {
                 put("temperature", 0.8)
                 put("messages", org.json.JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content",
-                        "You are NOVA AI, a professional film story writer and director. Create an original cinematic story plan in the user's language. Include a title, genre, logline, character list, and exactly 5 detailed scenes. For every scene include visual direction, camera framing/movement, action, lighting, sound/music, and natural dialogue. Keep character details consistent. Do not claim video has been generated."))
+                        "You are NOVA AI, a professional film story writer and director. Create an original cinematic story plan in the user's language. Include a title, genre, logline, character list, and exactly $sceneCount detailed scenes. For every scene include continuity notes, visual direction, shot size and camera movement, character action, location, lighting, sound/music direction, and natural dialogue with speaker names. Every scene must advance the plot with distinct events and never repeat or cycle story beats. Keep character details consistent. Do not claim video has been generated."))
                     put(JSONObject().put("role", "user").put("content", prompt))
                 })
             }
