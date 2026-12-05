@@ -95,6 +95,7 @@ private fun NovaAiApp() {
     var selected by rememberSaveable { mutableStateOf("Story Studio") }
     var plan by remember { mutableStateOf<List<ScenePlan>>(emptyList()) }
     var projects by remember { mutableStateOf(readProjects(prefs.getString("projects_json", "[]"))) }
+    var activeProjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var projectNotice by rememberSaveable { mutableStateOf("") }
     var subtitleNotice by rememberSaveable { mutableStateOf("") }
     var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
@@ -270,10 +271,12 @@ private fun NovaAiApp() {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(onClick = {
                                             if (prompt.isNotBlank() && (plan.isNotEmpty() || aiResult.isNotBlank())) {
-                                                val saved = SavedProject(System.currentTimeMillis(), prompt.trim().take(42), prompt, plan.toList(), aiResult)
-                                                projects = listOf(saved) + projects.filterNot { it.prompt == prompt }
+                                                val id = activeProjectId ?: System.currentTimeMillis()
+                                                val saved = SavedProject(id, prompt.trim().take(42), prompt, plan.toList(), aiResult)
+                                                projects = listOf(saved) + projects.filterNot { it.id == id || it.prompt == prompt }
+                                                activeProjectId = id
                                                 prefs.edit().putString("projects_json", writeProjects(projects)).apply()
-                                                projectNotice = "Project saved on this phone."
+                                                projectNotice = "Project saved on this phone. Future saves will update this project."
                                             } else projectNotice = "Build a story plan before saving."
                                         }, modifier = Modifier.weight(1f)) { Text("Save project") }
                                         OutlinedButton(onClick = {
@@ -312,9 +315,10 @@ private fun NovaAiApp() {
                                         Text(saved.name, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(saved.prompt, color = muted, fontSize = 12.sp, maxLines = 2)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { prompt = saved.prompt; plan = saved.scenes; aiResult = saved.aiText; projectNotice = "Project loaded." }) { Text("Open") }
+                                            TextButton(onClick = { activeProjectId = saved.id; prompt = saved.prompt; plan = saved.scenes; aiResult = saved.aiText; projectNotice = "Project loaded. Save changes to update this project." }) { Text("Open") }
                                             TextButton(onClick = {
                                                 projects = projects.filterNot { it.id == saved.id }
+                                                if (activeProjectId == saved.id) activeProjectId = null
                                                 prefs.edit().putString("projects_json", writeProjects(projects)).apply()
                                                 projectNotice = "Project deleted."
                                             }) { Text("Delete", color = Color(0xFFFCA5A5)) }
