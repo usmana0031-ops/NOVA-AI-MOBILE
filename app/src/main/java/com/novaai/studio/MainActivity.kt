@@ -115,14 +115,15 @@ private fun NovaAiApp() {
     var busy by remember { mutableStateOf(false) }
     var voiceText by rememberSaveable { mutableStateOf("") }
     var sceneCountText by rememberSaveable { mutableStateOf("20") }
-    var selectedMedia by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedMedia by remember { mutableStateOf<List<Uri>>(try { val saved = JSONArray(prefs.getString("selected_media", "[]") ?: "[]"); (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { v -> v.isNotBlank() }?.let(Uri::parse) } } catch (_: Exception) { emptyList() }) }
     var selectedLanguageTag by rememberSaveable { mutableStateOf(Locale.getDefault().toLanguageTag()) }
     var selectedVoiceName by rememberSaveable { mutableStateOf("") }
     var languageMenuOpen by remember { mutableStateOf(false) }
     var voiceMenuOpen by remember { mutableStateOf(false) }
     var speechStatus by rememberSaveable { mutableStateOf("Tap the microphone to dictate text.") }
     val storyMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        selectedMedia = uris
+        uris.forEach { uri -> try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { } }
+        selectedMedia = (selectedMedia + uris).distinct().take(40)
     }
     val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -204,6 +205,11 @@ private fun NovaAiApp() {
             }
         }
     }
+    LaunchedEffect(selectedMedia) {
+        val mediaJson = JSONArray()
+        selectedMedia.forEach { mediaJson.put(it.toString()) }
+        prefs.edit().putString("selected_media", mediaJson.toString()).apply()
+    }
     LaunchedEffect(prompt, heroName, heroDescription, savedCharacter, endpoint, model) {
         prefs.edit()
             .putString("last_prompt", prompt)
@@ -244,8 +250,8 @@ private fun NovaAiApp() {
                                     Text("STUDIO", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                                 }
                             }
-                            Text("Create beyond\nlimits.", color = Color.White, fontSize = 31.sp, lineHeight = 35.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Your stories. Your characters. Your vision.", color = Color(0xFFD5E2F3), fontSize = 13.sp)
+                            Text("Imagine it.\nMake it cinematic.", color = Color.White, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("One creative universe for stories, characters, voices and video.", color = Color(0xFFD5E2F3), fontSize = 13.sp)
                             Spacer(Modifier.height(3.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text("PLAN", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -320,7 +326,13 @@ private fun NovaAiApp() {
                                     )
                                     OutlinedTextField(value = sceneCountText, onValueChange = { sceneCountText = it.filter(Char::isDigit).take(3) }, modifier = Modifier.fillMaxWidth(), label = { Text("Number of scenes (1–100)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     OutlinedButton(onClick = { storyMediaPicker.launch(arrayOf("image/*", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add images / video from gallery") }
-                                    Text(if (selectedMedia.isEmpty()) "No visual references added." else "${selectedMedia.size} media file(s) selected for this project.", color = cyan, fontSize = 12.sp)
+                                    Text(if (selectedMedia.isEmpty()) "No visual references added." else "${selectedMedia.size} media file(s) saved on this phone.", color = cyan, fontSize = 12.sp)
+                                    selectedMedia.forEachIndexed { mediaIndex, mediaUri ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text("ASSET ${mediaIndex + 1} • ${mediaUri.lastPathSegment?.takeLast(28) ?: "Selected media"}", color = muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                            TextButton(onClick = { selectedMedia = selectedMedia.filterNot { it == mediaUri } }) { Text("Remove", color = Color(0xFFFCA5A5)) }
+                                        }
+                                    }
                                     Button(onClick = { plan = createLocalPlan(prompt, (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)); aiResult = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text("Build ${(sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)}-scene offline plan")
                                     }
