@@ -7,6 +7,20 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import java.nio.ByteBuffer
+import java.io.File
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object VideoEditor {
     fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long) {
@@ -65,4 +79,48 @@ object VideoEditor {
             outputFd.close()
         }
     }
+
+    @OptIn(UnstableApi::class)
+    suspend fun exportSceneReel(
+        context: Context,
+        sceneMedia: List<Uri>,
+        output: Uri,
+        imageDurationSeconds: Int = 5
+    ) {
+        require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+        val editedItems = sceneMedia.map { uri ->
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            val mediaItem = if (mime.startsWith("image/")) {
+                MediaItem.Builder().setUri(uri)
+                    .setImageDurationMs(imageDurationSeconds.coerceIn(2, 20) * 1000L).build()
+            } else {
+                MediaItem.Builder().setUri(uri).build()
+            }
+            EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
+        }
+        val composition = Composition.Builder(EditedMediaItemSequence.withVideoFrom(editedItems)).build()
+        val tempFile = File(context.cacheDir, "nova_scene_reel_${System.currentTimeMillis()}.mp4")
+        try {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            if (continuation.isActive) continuation.resumeWithException(exportException)
+                        }
+                    }).build()
+                continuation.invokeOnCancellation { transformer.cancel() }
+                try { transformer.start(composition, tempFile.absolutePath) }
+                catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
+            }
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(output, "w")?.use { destination ->
+                    tempFile.inputStream().use { source -> source.copyTo(destination) }
+                } ?: throw IllegalStateException("Could not open the selected MP4 destination.")
+            }
+        } finally { tempFile.delete() }
+    }
+
 }
