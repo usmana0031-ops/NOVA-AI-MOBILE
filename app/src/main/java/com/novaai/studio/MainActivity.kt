@@ -7,6 +7,8 @@ import android.speech.RecognizerIntent
 import android.net.Uri
 import android.content.Intent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.io.File
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -192,6 +194,34 @@ private fun NovaAiApp() {
                 } finally { videoBusy = false }
             }
         } else videoStatus = "Select a source video before exporting."
+    }
+    val voiceExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { outputUri ->
+        val exportText = voiceText.ifBlank { plan.joinToString("\n\n") { scene -> "${scene.title}. ${scene.dialogue}" } }.ifBlank { aiResult }
+        if (outputUri != null && exportText.isNotBlank() && ttsReady) {
+            val outputFile = File(context.cacheDir, "nova_voice_${System.currentTimeMillis()}.wav")
+            val utteranceId = "nova_export_${System.currentTimeMillis()}"
+            voiceStatus = "Rendering voice-over audio…"
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) { }
+                override fun onDone(id: String?) {
+                    if (id == utteranceId) scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openOutputStream(outputUri)?.use { target -> outputFile.inputStream().use { source -> source.copyTo(target) } }
+                                    ?: throw IllegalStateException("Could not open the selected audio destination.")
+                                outputFile.delete()
+                            }
+                            voiceStatus = "Voice-over WAV exported successfully."
+                        } catch (e: Exception) { voiceStatus = e.message ?: "Audio export failed." }
+                    }
+                }
+                override fun onError(id: String?) { if (id == utteranceId) { outputFile.delete(); voiceStatus = "TTS could not render audio. Try another installed voice." } }
+            })
+            val chosenLocale = tts.availableLanguages.orEmpty().firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
+            tts.language = chosenLocale
+            tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
+            if (tts.synthesizeToFile(exportText, android.os.Bundle(), outputFile, utteranceId) == TextToSpeech.ERROR) { outputFile.delete(); voiceStatus = "Audio rendering could not start." }
+        } else voiceStatus = "Enter dialogue or generate a story, then select an installed voice."
     }
     val subtitleExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { outputUri ->
         if (outputUri != null) {
@@ -546,8 +576,9 @@ private fun NovaAiApp() {
                                     }, enabled = ttsReady, modifier = Modifier.fillMaxWidth()) { Text("Speak story / dialogue") }
                                     OutlinedButton(onClick = { if (voiceText.isNotBlank()) { prompt = voiceText; selected = "Story Studio"; voiceStatus = "Voice text copied to Story Studio." } }, enabled = voiceText.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Use text as story idea") }
                                     OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
+                                    OutlinedButton(onClick = { voiceExportLauncher.launch("NOVA_voiceover.wav") }, enabled = ttsReady && (voiceText.isNotBlank() || plan.isNotEmpty() || aiResult.isNotBlank()), modifier = Modifier.fillMaxWidth()) { Text("Export voice-over as WAV") }
                                     Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
-                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. Voice recording/export and multi-character voice assignment are not included yet.", color = muted, fontSize = 12.sp)
+                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. WAV voice-over export uses the selected installed Android voice. Per-character automatic voice assignment is still a separate feature.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
