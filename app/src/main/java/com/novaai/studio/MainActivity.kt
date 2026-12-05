@@ -250,7 +250,10 @@ private fun NovaAiApp() {
                                             scope.launch {
                                                 try {
                                                     val result = withContext(Dispatchers.IO) {
-                                                        AiClient.generateStory(endpoint, model, apiKey, prompt)
+                                                        AiClient.generateStory(
+                                                            endpoint, model, apiKey,
+                                                            prompt + if (savedCharacter.isNotBlank()) "\n\nKeep this saved character consistent in every scene: $savedCharacter" else ""
+                                                        )
                                                     }
                                                     aiResult = result
                                                     aiStatus = "Connected request completed successfully."
