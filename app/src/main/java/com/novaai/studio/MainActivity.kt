@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,21 +36,33 @@ private data class ScenePlan(val title: String, val visual: String, val action: 
 
 @Composable
 private fun NovaAiApp() {
-    var prompt by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("nova_ai_workspace", android.content.Context.MODE_PRIVATE) }
+    var prompt by rememberSaveable { mutableStateOf(prefs.getString("last_prompt", "") ?: "") }
     var selected by rememberSaveable { mutableStateOf("Story Studio") }
     var plan by remember { mutableStateOf<List<ScenePlan>>(emptyList()) }
-    var heroName by rememberSaveable { mutableStateOf("") }
-    var heroDescription by rememberSaveable { mutableStateOf("") }
-    var savedCharacter by rememberSaveable { mutableStateOf("") }
+    var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
+    var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
+    var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
     var allowPaid by rememberSaveable { mutableStateOf(false) }
     var autoModel by rememberSaveable { mutableStateOf(true) }
-    var endpoint by rememberSaveable { mutableStateOf("https://api.openai.com/v1") }
-    var model by rememberSaveable { mutableStateOf("") }
-    var apiKey by rememberSaveable { mutableStateOf("") }
+    var endpoint by rememberSaveable { mutableStateOf(prefs.getString("api_endpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
+    var model by rememberSaveable { mutableStateOf(prefs.getString("api_model", "") ?: "") }
+    var apiKey by remember { mutableStateOf("") }
     var aiResult by rememberSaveable { mutableStateOf("") }
     var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(prompt, heroName, heroDescription, savedCharacter, endpoint, model) {
+        prefs.edit()
+            .putString("last_prompt", prompt)
+            .putString("hero_name", heroName)
+            .putString("hero_description", heroDescription)
+            .putString("saved_character", savedCharacter)
+            .putString("api_endpoint", endpoint)
+            .putString("api_model", model)
+            .apply()
+    }
     val bg = Color(0xFF080B14)
     val cyan = Color(0xFF67E8F9)
     val muted = Color(0xFFB8C2D6)
