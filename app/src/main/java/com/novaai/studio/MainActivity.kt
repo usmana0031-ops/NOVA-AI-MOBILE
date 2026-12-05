@@ -114,7 +114,16 @@ private fun NovaAiApp() {
     var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
     var busy by remember { mutableStateOf(false) }
     var voiceText by rememberSaveable { mutableStateOf("") }
+    var sceneCountText by rememberSaveable { mutableStateOf("20") }
+    var selectedMedia by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedLanguageTag by rememberSaveable { mutableStateOf(Locale.getDefault().toLanguageTag()) }
+    var selectedVoiceName by rememberSaveable { mutableStateOf("") }
+    var languageMenuOpen by remember { mutableStateOf(false) }
+    var voiceMenuOpen by remember { mutableStateOf(false) }
     var speechStatus by rememberSaveable { mutableStateOf("Tap the microphone to dictate text.") }
+    val storyMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        selectedMedia = uris
+    }
     val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -309,8 +318,11 @@ private fun NovaAiApp() {
                                         label = { Text("Describe your story idea") },
                                         placeholder = { Text("Example: A young inventor discovers a hidden city...") }, minLines = 3
                                     )
-                                    Button(onClick = { plan = createLocalPlan(prompt); aiResult = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                                        Text("Build offline story plan")
+                                    OutlinedTextField(value = sceneCountText, onValueChange = { sceneCountText = it.filter(Char::isDigit).take(3) }, modifier = Modifier.fillMaxWidth(), label = { Text("Number of scenes (1–100)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    OutlinedButton(onClick = { storyMediaPicker.launch(arrayOf("image/*", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add images / video from gallery") }
+                                    Text(if (selectedMedia.isEmpty()) "No visual references added." else "${selectedMedia.size} media file(s) selected for this project.", color = cyan, fontSize = 12.sp)
+                                    Button(onClick = { plan = createLocalPlan(prompt, (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)); aiResult = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                        Text("Build ${(sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)}-scene offline plan")
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -492,12 +504,29 @@ private fun NovaAiApp() {
                                     Text("VOICE STUDIO", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Speech and character voices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(value = voiceText, onValueChange = { voiceText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Text to speak") }, placeholder = { Text("Paste dialogue or a narration script…") }, minLines = 4)
+                                    val availableLocales = remember(ttsReady) { if (ttsReady) tts.availableLanguages.orEmpty().sortedBy { it.displayName }.distinctBy { it.toLanguageTag() } else emptyList() }
+                                    val availableVoices = remember(ttsReady, selectedLanguageTag) { if (ttsReady) tts.voices.orEmpty().filter { it.locale.toLanguageTag() == selectedLanguageTag }.sortedBy { it.name } else emptyList() }
+                                    Box {
+                                        OutlinedButton(onClick = { languageMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = availableLocales.isNotEmpty()) { Text("Language: ${availableLocales.firstOrNull { it.toLanguageTag() == selectedLanguageTag }?.displayName ?: selectedLanguageTag}") }
+                                        DropdownMenu(expanded = languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
+                                            availableLocales.forEach { locale -> DropdownMenuItem(text = { Text(locale.displayName) }, onClick = { selectedLanguageTag = locale.toLanguageTag(); selectedVoiceName = ""; languageMenuOpen = false }) }
+                                        }
+                                    }
+                                    Box {
+                                        OutlinedButton(onClick = { voiceMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = availableVoices.isNotEmpty()) { Text("Voice style: ${availableVoices.firstOrNull { it.name == selectedVoiceName }?.name ?: availableVoices.firstOrNull()?.name ?: "Default installed voice"}") }
+                                        DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
+                                            availableVoices.forEach { voice -> DropdownMenuItem(text = { Text("${voice.name} • ${voice.locale.displayName} • ${voice.quality}") }, onClick = { selectedVoiceName = voice.name; voiceMenuOpen = false }) }
+                                        }
+                                    }
+                                    Text("Only languages and voice variants installed on this phone are shown. More can be added through Android Text-to-Speech settings.", color = muted, fontSize = 11.sp)
                                     OutlinedButton(onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth()) { Text("🎙 Speak to enter text") }
                                     Text(speechStatus, color = cyan, fontSize = 12.sp)
                                     Button(onClick = {
                                         val spoken = voiceText.ifBlank { aiResult }
                                         if (spoken.isNotBlank() && ttsReady) {
-                                            tts.language = Locale.getDefault()
+                                            val chosenLocale = availableLocales.firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
+                                            tts.language = chosenLocale
+                                            availableVoices.firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
                                             tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "nova_story_voice")
                                             voiceStatus = "Speaking with the installed Android voice."
                                         } else voiceStatus = "Enter text or generate a story first."
@@ -579,9 +608,9 @@ private fun NovaAiApp() {
     }
 }
 
-private fun createLocalPlan(rawPrompt: String): List<ScenePlan> {
+private fun createLocalPlan(rawPrompt: String, requestedCount: Int = 20): List<ScenePlan> {
     val idea = rawPrompt.trim().removeSuffix(".").ifBlank { "an unexpected adventure" }
-    return listOf(
+    val storyBeats = listOf(
         ScenePlan(
             "SCENE 1 — THE OPENING",
             "Establish the world of $idea. Use a cinematic wide shot, introduce the lead character, and visually hint at the central mystery.",
@@ -613,6 +642,17 @@ private fun createLocalPlan(rawPrompt: String): List<ScenePlan> {
             "Narrator: The choice changed everything. And beyond the horizon, another story was waiting."
         )
     )
+    val count = requestedCount.coerceIn(1, 100)
+    return (0 until count).map { index ->
+        val beat = storyBeats[index % storyBeats.size]
+        val chapter = index / storyBeats.size + 1
+        ScenePlan(
+            "SCENE ${index + 1} — ${if (chapter == 1) beat.title.removePrefix("SCENE ${index % storyBeats.size + 1} — ") else "CHAPTER $chapter • ${beat.title.substringAfter("—").trim()}"}",
+            "${beat.visual} Maintain continuity with the previous scene and advance the story idea: $idea. This is scene ${index + 1} of $count.",
+            "${beat.action} Make the outcome lead naturally into scene ${index + 2}.",
+            beat.dialogue
+        )
+    }
 }
 
 private fun buildSrt(scenes: List<ScenePlan>): String {
