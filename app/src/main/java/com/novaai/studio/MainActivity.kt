@@ -46,20 +46,20 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String)
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
-private data class CharacterProfile(val id: Long, val name: String, val description: String)
+private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
     if (raw.isNullOrBlank()) return emptyList()
     return try {
         val a = JSONArray(raw)
         (0 until a.length()).map { i ->
             val p = a.getJSONObject(i)
-            CharacterProfile(p.optLong("id"), p.optString("name"), p.optString("description"))
+            CharacterProfile(p.optLong("id"), p.optString("name"), p.optString("description"), p.optString("imageUri").takeIf { it.isNotBlank() })
         }
     } catch (_: Exception) { emptyList() }
 }
 private fun writeCharacters(items: List<CharacterProfile>): String {
     val a = JSONArray()
-    items.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("description", p.description)) }
+    items.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("description", p.description).put("imageUri", p.imageUri ?: "")) }
     return a.toString()
 }
 private fun readProjects(raw: String?): List<SavedProject> {
@@ -100,6 +100,7 @@ private fun NovaAiApp() {
     var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
+    var characterImageUri by rememberSaveable { mutableStateOf(prefs.getString("character_image_uri", "") ?: "") }
     var characters by remember { mutableStateOf(readCharacters(prefs.getString("characters_json", "[]"))) }
     var allowPaid by rememberSaveable { mutableStateOf(false) }
     var autoModel by rememberSaveable { mutableStateOf(true) }
@@ -111,6 +112,18 @@ private fun NovaAiApp() {
     var busy by remember { mutableStateOf(false) }
     var voiceText by rememberSaveable { mutableStateOf("") }
     var speechStatus by rememberSaveable { mutableStateOf("Tap the microphone to dictate text.") }
+    val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                characterImageUri = uri.toString()
+                prefs.edit().putString("character_image_uri", characterImageUri).apply()
+            } catch (_: Exception) {
+                characterImageUri = uri.toString()
+                prefs.edit().putString("character_image_uri", characterImageUri).apply()
+            }
+        }
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -354,9 +367,11 @@ private fun NovaAiApp() {
                                     Text("Create a character profile", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(value = heroName, onValueChange = { heroName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Character name") }, singleLine = true)
                                     OutlinedTextField(value = heroDescription, onValueChange = { heroDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Appearance and personality") }, minLines = 3)
+                                    OutlinedButton(onClick = { characterImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (characterImageUri.isBlank()) "Add character reference image" else "Change character reference image") }
+                                    Text(if (characterImageUri.isBlank()) "No visual reference selected" else "Visual reference saved on this phone.", color = cyan, fontSize = 12.sp)
                                     Button(onClick = {
                                         if (heroName.isNotBlank() && heroDescription.isNotBlank()) {
-                                            val profile = CharacterProfile(System.currentTimeMillis(), heroName.trim(), heroDescription.trim())
+                                            val profile = CharacterProfile(System.currentTimeMillis(), heroName.trim(), heroDescription.trim(), characterImageUri.takeIf { it.isNotBlank() })
                                             characters = listOf(profile) + characters.filterNot { it.name.equals(profile.name, ignoreCase = true) }
                                             prefs.edit().putString("characters_json", writeCharacters(characters)).apply()
                                             savedCharacter = "${profile.name} — ${profile.description}"
@@ -372,8 +387,9 @@ private fun NovaAiApp() {
                                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Text(character.name, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(character.description, color = muted, fontSize = 12.sp)
+                                        if (!character.imageUri.isNullOrBlank()) Text("Visual reference attached", color = cyan, fontSize = 11.sp)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { heroName = character.name; heroDescription = character.description; savedCharacter = "${character.name} — ${character.description}" }) { Text("Edit / Load") }
+                                            TextButton(onClick = { heroName = character.name; heroDescription = character.description; characterImageUri = character.imageUri ?: ""; prefs.edit().putString("character_image_uri", characterImageUri).apply(); savedCharacter = "${character.name} — ${character.description}" }) { Text("Edit / Load") }
                                             TextButton(onClick = {
                                                 characters = characters.filterNot { it.id == character.id }
                                                 prefs.edit().putString("characters_json", writeCharacters(characters)).apply()
