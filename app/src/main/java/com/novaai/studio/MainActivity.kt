@@ -387,7 +387,7 @@ private fun NovaAiApp() {
                                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Text(character.name, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(character.description, color = muted, fontSize = 12.sp)
-                                        if (!character.imageUri.isNullOrBlank()) Text("Visual reference attached", color = cyan, fontSize = 11.sp)
+                                        if (!character.imageUri.isNullOrBlank()) Text("Reference image saved locally (not yet sent to visual AI)", color = cyan, fontSize = 11.sp)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             TextButton(onClick = { heroName = character.name; heroDescription = character.description; characterImageUri = character.imageUri ?: ""; prefs.edit().putString("character_image_uri", characterImageUri).apply(); savedCharacter = "${character.name} — ${character.description}" }) { Text("Edit / Load") }
                                             TextButton(onClick = {
@@ -407,7 +407,7 @@ private fun NovaAiApp() {
                                 }
                             }
                         }
-                        item { Text("Note: image-based face and outfit consistency will be added with the visual generation engine.", color = muted, fontSize = 12.sp) }
+                        item { Text("Reference images are stored with character profiles. Sending them to an image/video generation model will be added when a compatible visual provider is integrated.", color = muted, fontSize = 12.sp) }
                     }
                     "Voice" -> {
                         item {
@@ -429,7 +429,7 @@ private fun NovaAiApp() {
                                     OutlinedButton(onClick = { if (voiceText.isNotBlank()) { prompt = voiceText; selected = "Story Studio"; voiceStatus = "Voice text copied to Story Studio." } }, enabled = voiceText.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Use text as story idea") }
                                     OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
                                     Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
-                                    Text("Uses the speech engine and voice packs installed on this phone. Voice quality and available languages depend on Android settings. Microphone recording and speech-to-text are not included yet.", color = muted, fontSize = 12.sp)
+                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. Voice recording/export and multi-character voice assignment are not included yet.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
