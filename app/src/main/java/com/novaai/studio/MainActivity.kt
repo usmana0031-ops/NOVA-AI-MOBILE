@@ -165,8 +165,8 @@ private fun NovaAiApp() {
                                             } else projectNotice = "Build a story plan before saving."
                                         }, modifier = Modifier.weight(1f)) { Text("Save project") }
                                         OutlinedButton(onClick = {
-                                            val scenesText = plan.joinToString("\n\n") { "\${it.title}\nVISUAL: \${it.visual}\nACTION: \${it.action}\nDIALOGUE: \${it.dialogue}" }
-                                            val exportText = "NOVA AI STORY\n\nIDEA: $prompt\n\n\${if (aiResult.isNotBlank()) aiResult else scenesText}"
+                                            val scenesText = plan.joinToString("\n\n") { "${it.title}\nVISUAL: ${it.visual}\nACTION: ${it.action}\nDIALOGUE: ${it.dialogue}" }
+                                            val exportText = "NOVA AI STORY\n\nIDEA: $prompt\n\n${if (aiResult.isNotBlank()) aiResult else scenesText}"
                                             val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "NOVA AI Story"); putExtra(Intent.EXTRA_TEXT, exportText) }
                                             context.startActivity(Intent.createChooser(send, "Export story plan"))
                                             projectNotice = "Choose an app to share or save your story plan."
