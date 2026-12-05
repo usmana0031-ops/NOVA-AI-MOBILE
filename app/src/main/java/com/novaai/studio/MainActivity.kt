@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.Manifest
 import android.app.Activity
 import android.speech.RecognizerIntent
+import android.net.Uri
 import android.content.Intent
 import android.speech.tts.TextToSpeech
 import java.util.Locale
@@ -138,6 +139,32 @@ private fun NovaAiApp() {
         onDispose { tts.stop(); tts.shutdown() }
     }
     val scope = rememberCoroutineScope()
+    var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var startSeconds by rememberSaveable { mutableStateOf("0") }
+    var endSeconds by rememberSaveable { mutableStateOf("15") }
+    var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
+    var videoBusy by remember { mutableStateOf(false) }
+    val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        videoUri = uri
+        videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
+    }
+    val videoExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
+        val inputUri = videoUri
+        if (outputUri != null && inputUri != null) {
+            val start = startSeconds.toLongOrNull() ?: 0L
+            val end = endSeconds.toLongOrNull() ?: 0L
+            videoBusy = true
+            videoStatus = "Trimming and exporting MP4…"
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, start * 1000L, end * 1000L) }
+                    videoStatus = "MP4 export completed. Find it in the folder you selected."
+                } catch (e: Exception) {
+                    videoStatus = e.message ?: "Export failed. Check the video and time range."
+                } finally { videoBusy = false }
+            }
+        } else videoStatus = "Select a source video before exporting."
+    }
     LaunchedEffect(prompt, heroName, heroDescription, savedCharacter, endpoint, model) {
         prefs.edit()
             .putString("last_prompt", prompt)
@@ -168,7 +195,7 @@ private fun NovaAiApp() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     ) {
-                        listOf("Story Studio", "Characters", "Voice", "AI Setup", "Owner").forEach { tab ->
+                        listOf("Story Studio", "Video Editor", "Characters", "Voice", "AI Setup", "Owner").forEach { tab ->
                             FilterChip(selected = selected == tab, onClick = { selected = tab }, label = { Text(tab, fontSize = 11.sp) })
                         }
                     }
@@ -276,6 +303,25 @@ private fun NovaAiApp() {
                                         Text("DIALOGUE", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Text(scene.dialogue, color = Color.White)
                                     }
+                                }
+                            }
+                        }
+                    }
+                    "Video Editor" -> {
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Trim a clip and export MP4", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
+                                    OutlinedButton(onClick = { videoPickerLauncher.launch("video/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (videoUri == null) "Choose video" else "Choose another video") }
+                                    Text(if (videoUri == null) "No source video selected" else "Source video selected", color = cyan, fontSize = 12.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(value = startSeconds, onValueChange = { startSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("Start (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                        OutlinedTextField(value = endSeconds, onValueChange = { endSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("End (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    }
+                                    Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && (endSeconds.toLongOrNull() ?: 0L) > (startSeconds.toLongOrNull() ?: 0L) && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
+                                    Text(videoStatus, color = if (videoStatus.contains("completed")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
                                 }
                             }
                         }
