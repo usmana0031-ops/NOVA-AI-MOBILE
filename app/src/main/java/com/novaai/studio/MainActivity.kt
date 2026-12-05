@@ -164,7 +164,7 @@ private fun NovaAiApp() {
                                                 } finally { busy = false }
                                             }
                                         },
-                                        enabled = prompt.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank() && !busy,
+                                        enabled = prompt.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank() && allowPaid && !busy,
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text(if (busy) "Generating with AI…" else "Generate with connected AI") }
                                     Text("Offline planner works without internet. Connected AI needs your own compatible provider endpoint, model name and API key. Check the provider's pricing before use.", color = muted, fontSize = 12.sp)
@@ -292,7 +292,7 @@ private fun NovaAiApp() {
                                     OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API base URL") }, singleLine = true)
                                     OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true)
                                     OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true)
-                                    Text("Use a provider that supports the OpenAI-compatible /chat/completions API. This build does not include a free API key. A provider may charge depending on its own plan; do not enter a paid key unless you have approved that cost.", color = muted, fontSize = 12.sp)
+                                    Text("Use a provider that supports the OpenAI-compatible /chat/completions API. No API key is bundled. Connected generation stays blocked until you explicitly enable cloud requests in Owner controls. Check provider pricing first.", color = muted, fontSize = 12.sp)
                                     Text("Your key is kept only in the current app session and is not saved by this version. Clear it when finished.", color = Color(0xFFFFD166), fontSize = 12.sp)
                                 }
                             }
@@ -314,12 +314,12 @@ private fun NovaAiApp() {
                                     Divider(color = Color(0xFF344158))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f)) {
-                                            Text("Allow paid services", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text("OFF means do not use paid services", color = muted, fontSize = 12.sp)
+                                            Text("Allow cloud AI requests (may cost)", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                            Text("OFF blocks connected AI generation. Turn ON only after checking provider pricing.", color = muted, fontSize = 12.sp)
                                         }
                                         Switch(checked = allowPaid, onCheckedChange = { allowPaid = it })
                                     }
-                                    Text("This is a local demo toggle only; it does not verify provider pricing or enforce billing permissions yet.", color = Color(0xFFFFD166), fontSize = 12.sp)
+                                    Text("This switch is an explicit local approval gate, not a billing meter. Confirm costs with your provider before enabling; it resets OFF when the app restarts.", color = Color(0xFFFFD166), fontSize = 12.sp)
                                 }
                             }
                         }
