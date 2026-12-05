@@ -1,12 +1,17 @@
 package com.novaai.studio
 
 import android.os.Bundle
+import android.Manifest
+import android.app.Activity
+import android.speech.RecognizerIntent
 import android.content.Intent
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -85,6 +90,25 @@ private fun NovaAiApp() {
     var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
     var busy by remember { mutableStateOf(false) }
     var voiceText by rememberSaveable { mutableStateOf("") }
+    var speechStatus by rememberSaveable { mutableStateOf("Tap the microphone to dictate text.") }
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) { voiceText = spoken; speechStatus = "Speech converted to text." }
+            else speechStatus = "No speech was detected. Try again."
+        } else speechStatus = "Speech input was cancelled or unavailable."
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your story idea or dialogue")
+            }
+            try { speechLauncher.launch(intent); speechStatus = "Listening…" }
+            catch (_: Exception) { speechStatus = "No speech recognition app is available on this phone." }
+        } else speechStatus = "Microphone permission was denied. You can still type text."
+    }
     var voiceStatus by rememberSaveable { mutableStateOf("Preparing Android text-to-speech…") }
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember {
@@ -268,6 +292,8 @@ private fun NovaAiApp() {
                                     Text("VOICE STUDIO", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Speech and character voices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(value = voiceText, onValueChange = { voiceText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Text to speak") }, placeholder = { Text("Paste dialogue or a narration script…") }, minLines = 4)
+                                    OutlinedButton(onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth()) { Text("🎙 Speak to enter text") }
+                                    Text(speechStatus, color = cyan, fontSize = 12.sp)
                                     Button(onClick = {
                                         val spoken = voiceText.ifBlank { aiResult }
                                         if (spoken.isNotBlank() && ttsReady) {
