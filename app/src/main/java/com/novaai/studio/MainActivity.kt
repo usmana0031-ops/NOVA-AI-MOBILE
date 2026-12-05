@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String)
+private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null)
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
 private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
@@ -75,7 +75,7 @@ private fun readProjects(raw: String?): List<SavedProject> {
             val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
             val scenes = (0 until sceneArray.length()).map { j ->
                 val s = sceneArray.getJSONObject(j)
-                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"))
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() })
             }
             SavedProject(p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"))
         }
@@ -85,7 +85,7 @@ private fun writeProjects(projects: List<SavedProject>): String {
     val array = JSONArray()
     projects.forEach { p ->
         val scenes = JSONArray()
-        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue)) }
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "")) }
         array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt).put("scenes", scenes).put("aiText", p.aiText))
     }
     return array.toString()
@@ -466,6 +466,27 @@ private fun NovaAiApp() {
                                         OutlinedTextField(value = scene.action, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(action = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("DIALOGUE / NARRATION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         OutlinedTextField(value = scene.dialogue, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(dialogue = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        var assetMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
+                                        val assignedAsset = selectedMedia.firstOrNull { it.toString() == scene.mediaUri }
+                                        Text("SCENE MEDIA", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Box {
+                                            OutlinedButton(onClick = { assetMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                                Text(if (assignedAsset == null) "＋ Assign gallery media" else "Assigned: ${assignedAsset.lastPathSegment?.takeLast(24) ?: "Media file"}")
+                                            }
+                                            DropdownMenu(expanded = assetMenuOpen, onDismissRequest = { assetMenuOpen = false }) {
+                                                DropdownMenuItem(text = { Text("No media assigned") }, onClick = {
+                                                    plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = null) else item }
+                                                    assetMenuOpen = false
+                                                })
+                                                selectedMedia.forEachIndexed { assetIndex, asset ->
+                                                    DropdownMenuItem(text = { Text("Asset ${assetIndex + 1} • ${asset.lastPathSegment?.takeLast(24) ?: "Media"}") }, onClick = {
+                                                        plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = asset.toString()) else item }
+                                                        assetMenuOpen = false
+                                                    })
+                                                }
+                                            }
+                                        }
+                                        Text(if (assignedAsset == null) "No media linked to this scene yet." else "This scene is linked to a gallery asset. Final video composition is a separate upcoming feature.", color = muted, fontSize = 11.sp)
                                     }
                                 }
                             }
