@@ -118,6 +118,7 @@ private fun NovaAiApp() {
     var voiceText by rememberSaveable { mutableStateOf("") }
     var sceneCountText by rememberSaveable { mutableStateOf("20") }
     var selectedMedia by remember { mutableStateOf<List<Uri>>(try { val saved = JSONArray(prefs.getString("selected_media", "[]") ?: "[]"); (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { v -> v.isNotBlank() }?.let(Uri::parse) } } catch (_: Exception) { emptyList() }) }
+    var backgroundAudioUri by remember { mutableStateOf(prefs.getString("background_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var selectedLanguageTag by rememberSaveable { mutableStateOf(Locale.getDefault().toLanguageTag()) }
     var selectedVoiceName by rememberSaveable { mutableStateOf("") }
     var languageMenuOpen by remember { mutableStateOf(false) }
@@ -126,6 +127,13 @@ private fun NovaAiApp() {
     val storyMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri -> try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { } }
         selectedMedia = (selectedMedia + uris).distinct().take(40)
+    }
+    val backgroundAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            backgroundAudioUri = uri
+            prefs.edit().putString("background_audio_uri", uri.toString()).apply()
+        }
     }
     val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -204,8 +212,8 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri)
-                    sceneReelStatus = "Scene reel MP4 exported successfully. Images display for 5 seconds; video clips play in sequence. Source clip audio is muted."
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri)
+                    sceneReelStatus = if (backgroundAudioUri != null) "Scene reel MP4 exported with your selected background audio. Source clip audio is muted." else "Scene reel MP4 exported. Images display for 5 seconds; video clips play in sequence. Source clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
                 } finally { sceneReelBusy = false }
@@ -519,9 +527,14 @@ private fun NovaAiApp() {
                                     Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
-                                    Text("Create one MP4 from the gallery assets assigned to your story scenes. Images become 5-second clips; selected videos are placed in scene order. This first compositor is visual-only and mutes source clip audio.", color = muted, fontSize = 12.sp)
+                                    Text("Create one MP4 from the gallery assets assigned to your story scenes. Images become 5-second clips; selected videos are placed in scene order. You can add a music track or a previously exported voice-over WAV. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
                                     Text("Assigned scene assets: ${plan.count { !it.mediaUri.isNullOrBlank() }}", color = cyan, fontSize = 12.sp)
-                                    Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export assigned scenes as MP4") }
+                                    OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "Add background music / voice-over" else "Change background audio") }
+                                    if (backgroundAudioUri != null) {
+                                        Text("Background audio selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
+                                        TextButton(onClick = { backgroundAudioUri = null; prefs.edit().remove("background_audio_uri").apply() }) { Text("Remove audio track") }
+                                    }
+                                    Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
                                     Text(sceneReelStatus, color = if (sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
 
                                     OutlinedButton(onClick = { videoPickerLauncher.launch("video/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (videoUri == null) "Choose video" else "Choose another video") }
