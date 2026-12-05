@@ -44,6 +44,22 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String)
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private data class CharacterProfile(val id: Long, val name: String, val description: String)
+private fun readCharacters(raw: String?): List<CharacterProfile> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+        val a = JSONArray(raw)
+        (0 until a.length()).map { i ->
+            val p = a.getJSONObject(i)
+            CharacterProfile(p.optLong("id"), p.optString("name"), p.optString("description"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+private fun writeCharacters(items: List<CharacterProfile>): String {
+    val a = JSONArray()
+    items.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("description", p.description)) }
+    return a.toString()
+}
 private fun readProjects(raw: String?): List<SavedProject> {
     if (raw.isNullOrBlank()) return emptyList()
     return try {
@@ -81,6 +97,7 @@ private fun NovaAiApp() {
     var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
+    var characters by remember { mutableStateOf(readCharacters(prefs.getString("characters_json", "[]"))) }
     var allowPaid by rememberSaveable { mutableStateOf(false) }
     var autoModel by rememberSaveable { mutableStateOf(true) }
     var endpoint by rememberSaveable { mutableStateOf(prefs.getString("api_endpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
@@ -271,7 +288,32 @@ private fun NovaAiApp() {
                                     Text("Create a character profile", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(value = heroName, onValueChange = { heroName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Character name") }, singleLine = true)
                                     OutlinedTextField(value = heroDescription, onValueChange = { heroDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Appearance and personality") }, minLines = 3)
-                                    Button(onClick = { if (heroName.isNotBlank() && heroDescription.isNotBlank()) savedCharacter = "${heroName.trim()} — ${heroDescription.trim()}" }, enabled = heroName.isNotBlank() && heroDescription.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save character profile") }
+                                    Button(onClick = {
+                                        if (heroName.isNotBlank() && heroDescription.isNotBlank()) {
+                                            val profile = CharacterProfile(System.currentTimeMillis(), heroName.trim(), heroDescription.trim())
+                                            characters = listOf(profile) + characters.filterNot { it.name.equals(profile.name, ignoreCase = true) }
+                                            prefs.edit().putString("characters_json", writeCharacters(characters)).apply()
+                                            savedCharacter = "${profile.name} — ${profile.description}"
+                                        }
+                                    }, enabled = heroName.isNotBlank() && heroDescription.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save character profile") }
+                                }
+                            }
+                        }
+                        if (characters.isNotEmpty()) {
+                            item { Text("CHARACTER LIBRARY", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                            items(characters, key = { it.id }) { character ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29)), shape = RoundedCornerShape(14.dp)) {
+                                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text(character.name, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(character.description, color = muted, fontSize = 12.sp)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(onClick = { heroName = character.name; heroDescription = character.description; savedCharacter = "${character.name} — ${character.description}" }) { Text("Edit / Load") }
+                                            TextButton(onClick = {
+                                                characters = characters.filterNot { it.id == character.id }
+                                                prefs.edit().putString("characters_json", writeCharacters(characters)).apply()
+                                            }) { Text("Delete", color = Color(0xFFFCA5A5)) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -302,6 +344,7 @@ private fun NovaAiApp() {
                                             voiceStatus = "Speaking with the installed Android voice."
                                         } else voiceStatus = "Enter text or generate a story first."
                                     }, enabled = ttsReady, modifier = Modifier.fillMaxWidth()) { Text("Speak story / dialogue") }
+                                    OutlinedButton(onClick = { if (voiceText.isNotBlank()) { prompt = voiceText; selected = "Story Studio"; voiceStatus = "Voice text copied to Story Studio." } }, enabled = voiceText.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Use text as story idea") }
                                     OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
                                     Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
                                     Text("Uses the speech engine and voice packs installed on this phone. Voice quality and available languages depend on Android settings. Microphone recording and speech-to-text are not included yet.", color = muted, fontSize = 12.sp)
