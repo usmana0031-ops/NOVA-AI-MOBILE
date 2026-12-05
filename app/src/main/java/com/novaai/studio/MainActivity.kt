@@ -407,6 +407,20 @@ private fun NovaAiApp() {
                                     OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API base URL") }, singleLine = true)
                                     OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true)
                                     OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true)
+                                    OutlinedButton(onClick = {
+                                        busy = true
+                                        aiStatus = "Discovering available models…"
+                                        scope.launch {
+                                            try {
+                                                val selectedModel = withContext(Dispatchers.IO) { AiClient.discoverModel(endpoint, apiKey, autoModel) }
+                                                model = selectedModel
+                                                aiStatus = "Model selected: $selectedModel"
+                                            } catch (e: Exception) {
+                                                aiStatus = e.message ?: "Could not discover models."
+                                            } finally { busy = false }
+                                        }
+                                    }, enabled = endpoint.isNotBlank() && apiKey.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (autoModel) "Auto-discover best available model" else "Discover first available model") }
+                                    Text("Model selection follows your Owner setting. Discovery contacts your provider and uses your internet connection.", color = muted, fontSize = 12.sp)
                                     Text("Use a provider that supports the OpenAI-compatible /chat/completions API. No API key is bundled. Connected generation stays blocked until you explicitly enable cloud requests in Owner controls. Check provider pricing first.", color = muted, fontSize = 12.sp)
                                     Text("Your key is kept only in the current app session and is not saved by this version. Clear it when finished.", color = Color(0xFFFFD166), fontSize = 12.sp)
                                 }
@@ -422,7 +436,7 @@ private fun NovaAiApp() {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Automatic model selection", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text("Choose from connected models automatically (planned)", color = muted, fontSize = 12.sp)
+                                            Text("Choose a preferred model from your provider model list", color = muted, fontSize = 12.sp)
                                         }
                                         Switch(checked = autoModel, onCheckedChange = { autoModel = it })
                                     }
