@@ -3,18 +3,26 @@ package com.novaai.studio
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +43,13 @@ private fun NovaAiApp() {
     var savedCharacter by rememberSaveable { mutableStateOf("") }
     var allowPaid by rememberSaveable { mutableStateOf(false) }
     var autoModel by rememberSaveable { mutableStateOf(true) }
+    var endpoint by rememberSaveable { mutableStateOf("https://api.openai.com/v1") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
+    var aiResult by rememberSaveable { mutableStateOf("") }
+    var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val bg = Color(0xFF080B14)
     val cyan = Color(0xFF67E8F9)
     val muted = Color(0xFFB8C2D6)
@@ -51,13 +66,12 @@ private fun NovaAiApp() {
                     Text("Plan • Create • Direct • Edit", color = muted)
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("Story Studio", "Characters", "Voice", "Owner").forEach { tab ->
-                            FilterChip(
-                                selected = selected == tab,
-                                onClick = { selected = tab },
-                                label = { Text(tab, fontSize = 11.sp) }
-                            )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf("Story Studio", "Characters", "Voice", "AI Setup", "Owner").forEach { tab ->
+                            FilterChip(selected = selected == tab, onClick = { selected = tab }, label = { Text(tab, fontSize = 11.sp) })
                         }
                     }
                 }
@@ -69,25 +83,51 @@ private fun NovaAiApp() {
                                     Text("STORY STUDIO", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Turn an idea into a movie plan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(
-                                        value = prompt,
-                                        onValueChange = { prompt = it },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth(),
                                         label = { Text("Describe your story idea") },
-                                        placeholder = { Text("Example: A young inventor discovers a hidden city...") },
-                                        minLines = 3
+                                        placeholder = { Text("Example: A young inventor discovers a hidden city...") }, minLines = 3
                                     )
-                                    Button(
-                                        onClick = { plan = createLocalPlan(prompt) },
-                                        enabled = prompt.isNotBlank(),
+                                    Button(onClick = { plan = createLocalPlan(prompt); aiResult = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                        Text("Build offline story plan")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            busy = true
+                                            aiStatus = "Connecting to your selected AI provider…"
+                                            aiResult = ""
+                                            scope.launch {
+                                                try {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        AiClient.generateStory(endpoint, model, apiKey, prompt)
+                                                    }
+                                                    aiResult = result
+                                                    aiStatus = "Connected request completed successfully."
+                                                } catch (e: Exception) {
+                                                    aiStatus = e.message ?: "Could not connect. Check endpoint, model, key and internet."
+                                                } finally { busy = false }
+                                            }
+                                        },
+                                        enabled = prompt.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank() && !busy,
                                         modifier = Modifier.fillMaxWidth()
-                                    ) { Text("Build story plan") }
-                                    Text("This first planner works on-device using a built-in story template. It is not yet connected to a cloud AI model.", color = muted, fontSize = 12.sp)
+                                    ) { Text(if (busy) "Generating with AI…" else "Generate with connected AI") }
+                                    Text("Offline planner works without internet. Connected AI needs your own compatible provider endpoint, model name and API key. Check the provider's pricing before use.", color = muted, fontSize = 12.sp)
+                                    Text("AI status: $aiStatus", color = if (aiStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        if (aiResult.isNotBlank()) {
+                            item {
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29)), shape = RoundedCornerShape(18.dp)) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("AI-GENERATED STORY PLAN", color = cyan, fontWeight = FontWeight.Bold)
+                                        Text(aiResult, color = Color.White)
+                                    }
                                 }
                             }
                         }
                         if (plan.isNotEmpty()) {
                             item {
-                                Text("YOUR STORY PLAN", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("YOUR OFFLINE STORY PLAN", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("Based on: ${prompt.trim()}", color = muted, fontSize = 13.sp)
                             }
                             items(plan) { scene ->
@@ -139,6 +179,21 @@ private fun NovaAiApp() {
                             }
                         }
                     }
+                    "AI Setup" -> {
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("CONNECT YOUR AI PROVIDER", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Free-first connection setup", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API base URL") }, singleLine = true)
+                                    OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true)
+                                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true)
+                                    Text("Use a provider that supports the OpenAI-compatible /chat/completions API. This build does not include a free API key. A provider may charge depending on its own plan; do not enter a paid key unless you have approved that cost.", color = muted, fontSize = 12.sp)
+                                    Text("Your key is kept only in the current app session and is not saved by this version. Clear it when finished.", color = Color(0xFFFFD166), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
                     else -> {
                         item {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
@@ -148,7 +203,7 @@ private fun NovaAiApp() {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Automatic model selection", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text("Choose from connected models automatically", color = muted, fontSize = 12.sp)
+                                            Text("Choose from connected models automatically (planned)", color = muted, fontSize = 12.sp)
                                         }
                                         Switch(checked = autoModel, onCheckedChange = { autoModel = it })
                                     }
@@ -156,12 +211,11 @@ private fun NovaAiApp() {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Allow paid services", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text("OFF means no paid service is authorized by this setting", color = muted, fontSize = 12.sp)
+                                            Text("OFF means do not use paid services", color = muted, fontSize = 12.sp)
                                         }
                                         Switch(checked = allowPaid, onCheckedChange = { allowPaid = it })
                                     }
-                                    Text(if (allowPaid) "Paid-service permission is enabled in this local demo setting. No provider is connected or charged." else "Paid services are disabled. No provider is connected or charged.", color = if (allowPaid) Color(0xFFFFD166) else Color(0xFF86EFAC), fontSize = 12.sp)
-                                    Text("These settings are currently stored for this app session/device UI only; secure account-level owner authentication is not implemented yet.", color = muted, fontSize = 12.sp)
+                                    Text("This is a local demo toggle only; it does not verify provider pricing or enforce billing permissions yet.", color = Color(0xFFFFD166), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -171,7 +225,7 @@ private fun NovaAiApp() {
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29))) {
                         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("FREE-FIRST • OWNER-FIRST", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold)
-                            Text("No AI provider or paid API is connected in this build. Realistic video generation needs a compatible model and enough device or cloud computing resources.", color = muted, fontSize = 12.sp)
+                            Text("No provider is bundled. Offline story planning remains available without internet. Realistic video generation still needs a compatible model and enough device or cloud computing resources.", color = muted, fontSize = 12.sp)
                         }
                     }
                 }
