@@ -334,7 +334,8 @@ private fun NovaAiApp() {
                                                     val result = withContext(Dispatchers.IO) {
                                                         AiClient.generateStory(
                                                             endpoint, model, apiKey,
-                                                            prompt + if (savedCharacter.isNotBlank()) "\n\nKeep this saved character consistent in every scene: $savedCharacter" else ""
+                                                            prompt + if (savedCharacter.isNotBlank()) "\n\nKeep this saved character consistent in every scene: $savedCharacter" else "",
+                                                            (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)
                                                         )
                                                     }
                                                     aiResult = result
