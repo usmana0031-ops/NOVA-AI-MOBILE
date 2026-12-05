@@ -2,6 +2,8 @@ package com.novaai.studio
 
 import android.os.Bundle
 import android.content.Intent
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.activity.ComponentActivity
@@ -82,6 +84,18 @@ private fun NovaAiApp() {
     var aiResult by rememberSaveable { mutableStateOf("") }
     var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
     var busy by remember { mutableStateOf(false) }
+    var voiceText by rememberSaveable { mutableStateOf("") }
+    var voiceStatus by rememberSaveable { mutableStateOf("Preparing Android text-to-speech…") }
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember {
+        TextToSpeech(context) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            voiceStatus = if (status == TextToSpeech.SUCCESS) "On-device speech engine ready." else "No compatible speech engine is available."
+        }
+    }
+    DisposableEffect(tts) {
+        onDispose { tts.stop(); tts.shutdown() }
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(prompt, heroName, heroDescription, savedCharacter, endpoint, model) {
         prefs.edit()
@@ -253,8 +267,18 @@ private fun NovaAiApp() {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                     Text("VOICE STUDIO", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Speech and character voices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                    Text("Voice recording, speech recognition, selectable male/female voices and spoken replies are planned for a later milestone. No microphone is being used in this version.", color = muted)
-                                    Text("Status: voice engine not connected yet", color = Color(0xFFFFD166), fontWeight = FontWeight.SemiBold)
+                                    OutlinedTextField(value = voiceText, onValueChange = { voiceText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Text to speak") }, placeholder = { Text("Paste dialogue or a narration script…") }, minLines = 4)
+                                    Button(onClick = {
+                                        val spoken = voiceText.ifBlank { aiResult }
+                                        if (spoken.isNotBlank() && ttsReady) {
+                                            tts.language = Locale.getDefault()
+                                            tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "nova_story_voice")
+                                            voiceStatus = "Speaking with the installed Android voice."
+                                        } else voiceStatus = "Enter text or generate a story first."
+                                    }, enabled = ttsReady, modifier = Modifier.fillMaxWidth()) { Text("Speak story / dialogue") }
+                                    OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
+                                    Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    Text("Uses the speech engine and voice packs installed on this phone. Voice quality and available languages depend on Android settings. Microphone recording and speech-to-text are not included yet.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
