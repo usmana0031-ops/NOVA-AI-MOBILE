@@ -235,12 +235,37 @@ private fun NovaAiApp() {
 }
 
 private fun createLocalPlan(rawPrompt: String): List<ScenePlan> {
-    val idea = rawPrompt.trim().removeSuffix(".")
+    val idea = rawPrompt.trim().removeSuffix(".").ifBlank { "an unexpected adventure" }
     return listOf(
-        ScenePlan("SCENE 1 — THE OPENING", "A cinematic wide shot introduces the world and the main character connected to: $idea.", "Show the character's normal life and hint that something unusual is about to happen.", "Narrator: Every great journey begins with a moment that changes everything."),
-        ScenePlan("SCENE 2 — THE DISCOVERY", "A closer shot reveals a clue, challenge, or unexpected event tied to the story idea.", "The main character discovers the central problem and decides to investigate.", "Hero: I don't know where this will lead, but I need to find out."),
-        ScenePlan("SCENE 3 — THE CONFLICT", "Lighting becomes more dramatic as an obstacle or rival enters the scene.", "The character faces a setback and must make a difficult choice.", "Rival: You should have stayed out of this.\nHero: It's too late to turn back."),
-        ScenePlan("SCENE 4 — THE TURNING POINT", "A dynamic sequence builds toward the biggest decision, with close-ups and a rising score.", "The hero uses a new insight or unexpected help to overcome the obstacle.", "Hero: This ends now. I choose what happens next."),
-        ScenePlan("SCENE 5 — THE RESOLUTION", "A calm cinematic closing shot shows the result and leaves room for a sequel.", "Resolve the main conflict and finish with a memorable final image.", "Narrator: And that was only the beginning.")
+        ScenePlan(
+            "SCENE 1 — THE OPENING",
+            "Establish the world of $idea. Use a cinematic wide shot, introduce the lead character, and visually hint at the central mystery.",
+            "Show the lead character in their ordinary world. A specific sign connected to '$idea' interrupts the routine and creates the first question.",
+            "Narrator: It began with one moment that would change everything.\nHero: Something about this does not feel right."
+        ),
+        ScenePlan(
+            "SCENE 2 — THE DISCOVERY",
+            "Follow the same character as they investigate '$idea'. Show a meaningful clue or encounter that directly grows out of the opening event.",
+            "The hero follows the clue, learns what is at stake, and makes a clear decision to pursue the mystery instead of walking away.",
+            "Hero: This is connected to what happened earlier. I need to know the truth."
+        ),
+        ScenePlan(
+            "SCENE 3 — THE CONFLICT",
+            "Show the consequences of the hero pursuing '$idea'. Introduce a real obstacle, rival, danger, or difficult truth that challenges the goal.",
+            "The first plan fails. The hero loses an advantage and must choose between giving up or risking something important.",
+            "Rival: You have no idea what you are dealing with.\nHero: Maybe not. But I am not running away."
+        ),
+        ScenePlan(
+            "SCENE 4 — THE TURNING POINT",
+            "Return to the key clue and central stakes of '$idea'. Build tension with close-ups, decisive movement, and a visual reveal.",
+            "The hero understands what must be done, uses what was learned in Scene 2, and takes the decisive action that resolves the main conflict.",
+            "Hero: Now I understand. This is where it changes."
+        ),
+        ScenePlan(
+            "SCENE 5 — THE RESOLUTION",
+            "Show the outcome of the events in '$idea'. Echo an image or detail from Scene 1 so the ending feels connected to the opening.",
+            "Reveal the result of the hero's choice, show how the character has changed, and close the main story while leaving a natural sequel hook if appropriate.",
+            "Narrator: The choice changed everything. And beyond the horizon, another story was waiting."
+        )
     )
 }
