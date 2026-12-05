@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -95,6 +96,7 @@ private fun NovaAiApp() {
     var plan by remember { mutableStateOf<List<ScenePlan>>(emptyList()) }
     var projects by remember { mutableStateOf(readProjects(prefs.getString("projects_json", "[]"))) }
     var projectNotice by rememberSaveable { mutableStateOf("") }
+    var subtitleNotice by rememberSaveable { mutableStateOf("") }
     var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
@@ -164,6 +166,18 @@ private fun NovaAiApp() {
                 } finally { videoBusy = false }
             }
         } else videoStatus = "Select a source video before exporting."
+    }
+    val subtitleExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { outputUri ->
+        if (outputUri != null) {
+            try {
+                val subtitleText = buildSrt(plan)
+                context.contentResolver.openOutputStream(outputUri)?.use { it.write(subtitleText.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Could not create subtitle file.")
+                subtitleNotice = "SRT subtitles exported successfully."
+            } catch (e: Exception) {
+                subtitleNotice = e.message ?: "Subtitle export failed."
+            }
+        }
     }
     LaunchedEffect(prompt, heroName, heroDescription, savedCharacter, endpoint, model) {
         prefs.edit()
@@ -254,6 +268,12 @@ private fun NovaAiApp() {
                                             projectNotice = "Choose an app to share or save your story plan."
                                         }, modifier = Modifier.weight(1f)) { Text("Export / Share") }
                                     }
+                                    OutlinedButton(
+                                        onClick = { if (plan.isNotEmpty()) subtitleExportLauncher.launch("NOVA_subtitles.srt") else subtitleNotice = "Build a story plan first." },
+                                        enabled = plan.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Export scene dialogue as SRT subtitles") }
+                                    if (subtitleNotice.isNotBlank()) Text(subtitleNotice, color = cyan, fontSize = 12.sp)
                                     if (projectNotice.isNotBlank()) Text(projectNotice, color = cyan, fontSize = 12.sp)
                                 }
                             }
@@ -292,16 +312,16 @@ private fun NovaAiApp() {
                                 Text("YOUR OFFLINE STORY PLAN", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("Based on: ${prompt.trim()}", color = muted, fontSize = 13.sp)
                             }
-                            items(plan) { scene ->
+                            itemsIndexed(plan) { sceneIndex, scene ->
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29)), shape = RoundedCornerShape(16.dp)) {
-                                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Text(scene.title, color = cyan, fontWeight = FontWeight.Bold)
-                                        Text("VISUAL", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Text(scene.visual, color = Color.White)
+                                        Text("VISUAL DIRECTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        OutlinedTextField(value = scene.visual, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("ACTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Text(scene.action, color = Color.White)
-                                        Text("DIALOGUE", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        Text(scene.dialogue, color = Color.White)
+                                        OutlinedTextField(value = scene.action, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(action = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        Text("DIALOGUE / NARRATION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        OutlinedTextField(value = scene.dialogue, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(dialogue = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                     }
                                 }
                             }
@@ -501,4 +521,27 @@ private fun createLocalPlan(rawPrompt: String): List<ScenePlan> {
             "Narrator: The choice changed everything. And beyond the horizon, another story was waiting."
         )
     )
+}
+
+private fun buildSrt(scenes: List<ScenePlan>): String {
+    fun stamp(milliseconds: Long): String {
+        val hours = milliseconds / 3_600_000
+        val minutes = (milliseconds % 3_600_000) / 60_000
+        val seconds = (milliseconds % 60_000) / 1_000
+        val millis = milliseconds % 1_000
+        return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
+    }
+    val cues = mutableListOf<String>()
+    var cueNumber = 1
+    var cursorMs = 0L
+    scenes.forEach { scene ->
+        scene.dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { line ->
+            val durationMs = 3_500L
+            cues += "$cueNumber\n${stamp(cursorMs)} --> ${stamp(cursorMs + durationMs)}\n$line"
+            cueNumber++
+            cursorMs += durationMs
+        }
+        cursorMs += 800L
+    }
+    return if (cues.isEmpty()) "" else cues.joinToString("\n\n", postfix = "\n")
 }
