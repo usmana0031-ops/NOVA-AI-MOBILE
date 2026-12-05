@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import java.nio.ByteBuffer
 import java.io.File
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
@@ -85,6 +86,7 @@ object VideoEditor {
         context: Context,
         sceneMedia: List<Uri>,
         output: Uri,
+        backgroundAudio: Uri? = null,
         imageDurationSeconds: Int = 5
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
@@ -98,7 +100,19 @@ object VideoEditor {
             }
             EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
         }
-        val composition = Composition.Builder(EditedMediaItemSequence.withVideoFrom(editedItems)).build()
+        val sequences = mutableListOf(
+            EditedMediaItemSequence.withVideoFrom(editedItems)
+        )
+        if (backgroundAudio != null) {
+            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(backgroundAudio))
+                .setRemoveVideo(true)
+                .build()
+            sequences += EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
+                .buildUpon()
+                .setIsLooping(true)
+                .build()
+        }
+        val composition = Composition.Builder(sequences).build()
         val tempFile = File(context.cacheDir, "nova_scene_reel_${System.currentTimeMillis()}.mp4")
         try {
             suspendCancellableCoroutine<Unit> { continuation ->
