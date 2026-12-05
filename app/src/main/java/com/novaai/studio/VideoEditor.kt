@@ -54,6 +54,7 @@ object VideoEditor {
                 }
                 extractor.advance()
             }
+            if (basePts < 0) throw IllegalStateException("No video or audio samples were found in that time range.")
         } finally {
             if (muxerStarted) {
                 try { muxer?.stop() } catch (_: Exception) { }
