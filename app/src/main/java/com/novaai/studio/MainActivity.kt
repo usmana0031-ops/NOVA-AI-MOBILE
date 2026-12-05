@@ -28,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.background
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -214,17 +216,84 @@ private fun NovaAiApp() {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item {
-                    Text("NOVA AI", color = cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Your creative AI studio", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                    Text("Plan • Create • Direct • Edit", color = muted)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF172B49), Color(0xFF29214A), Color(0xFF123746))
+                                ),
+                                RoundedCornerShape(28.dp)
+                            )
+                            .padding(20.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("✦  NOVA AI", color = cyan, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Spacer(Modifier.weight(1f))
+                                Surface(color = Color(0x3322D3EE), shape = RoundedCornerShape(50)) {
+                                    Text("STUDIO", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                }
+                            }
+                            Text("Create beyond\nlimits.", color = Color.White, fontSize = 31.sp, lineHeight = 35.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Your stories. Your characters. Your vision.", color = Color(0xFFD5E2F3), fontSize = 13.sp)
+                            Spacer(Modifier.height(3.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("PLAN", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = muted)
+                                Text("CREATE", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = muted)
+                                Text("DIRECT", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = muted)
+                                Text("EDIT", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Surface(color = Color(0x44202E45), shape = RoundedCornerShape(13.dp)) {
+                                    Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                                        Text(projects.size.toString(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Text("PROJECTS", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Surface(color = Color(0x44202E45), shape = RoundedCornerShape(13.dp)) {
+                                    Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                                        Text(characters.size.toString(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Text("CHARACTERS", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Surface(color = Color(0x44202E45), shape = RoundedCornerShape(13.dp)) {
+                                    Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                                        Text("OFFLINE", color = Color(0xFF86EFAC), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        Text("STORY MODE", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 item {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         listOf("Story Studio", "Video Editor", "Characters", "Voice", "AI Setup", "Owner").forEach { tab ->
-                            FilterChip(selected = selected == tab, onClick = { selected = tab }, label = { Text(tab, fontSize = 11.sp) })
+                            FilterChip(
+                                selected = selected == tab,
+                                onClick = { selected = tab },
+                                label = { Text(tab, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF18364B),
+                                    selectedLabelColor = cyan,
+                                    containerColor = Color(0xFF141A29),
+                                    labelColor = muted
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected == tab,
+                                    borderColor = Color(0xFF344158),
+                                    selectedBorderColor = cyan
+                                )
+                            )
                         }
                     }
                 }
