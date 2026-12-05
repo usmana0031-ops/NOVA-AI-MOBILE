@@ -1,6 +1,9 @@
 package com.novaai.studio
 
 import android.os.Bundle
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +36,31 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String)
+private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private fun readProjects(raw: String?): List<SavedProject> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val p = array.getJSONObject(i)
+            val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
+            val scenes = (0 until sceneArray.length()).map { j ->
+                val s = sceneArray.getJSONObject(j)
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"))
+            }
+            SavedProject(p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+private fun writeProjects(projects: List<SavedProject>): String {
+    val array = JSONArray()
+    projects.forEach { p ->
+        val scenes = JSONArray()
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue)) }
+        array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt).put("scenes", scenes).put("aiText", p.aiText))
+    }
+    return array.toString()
+}
 
 @Composable
 private fun NovaAiApp() {
@@ -41,6 +69,8 @@ private fun NovaAiApp() {
     var prompt by rememberSaveable { mutableStateOf(prefs.getString("last_prompt", "") ?: "") }
     var selected by rememberSaveable { mutableStateOf("Story Studio") }
     var plan by remember { mutableStateOf<List<ScenePlan>>(emptyList()) }
+    var projects by remember { mutableStateOf(readProjects(prefs.getString("projects_json", "[]"))) }
+    var projectNotice by rememberSaveable { mutableStateOf("") }
     var heroName by rememberSaveable { mutableStateOf(prefs.getString("hero_name", "") ?: "") }
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
@@ -125,6 +155,24 @@ private fun NovaAiApp() {
                                     ) { Text(if (busy) "Generating with AI…" else "Generate with connected AI") }
                                     Text("Offline planner works without internet. Connected AI needs your own compatible provider endpoint, model name and API key. Check the provider's pricing before use.", color = muted, fontSize = 12.sp)
                                     Text("AI status: $aiStatus", color = if (aiStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = {
+                                            if (prompt.isNotBlank() && (plan.isNotEmpty() || aiResult.isNotBlank())) {
+                                                val saved = SavedProject(System.currentTimeMillis(), prompt.trim().take(42), prompt, plan.toList(), aiResult)
+                                                projects = listOf(saved) + projects.filterNot { it.prompt == prompt }
+                                                prefs.edit().putString("projects_json", writeProjects(projects)).apply()
+                                                projectNotice = "Project saved on this phone."
+                                            } else projectNotice = "Build a story plan before saving."
+                                        }, modifier = Modifier.weight(1f)) { Text("Save project") }
+                                        OutlinedButton(onClick = {
+                                            val scenesText = plan.joinToString("\n\n") { "\${it.title}\nVISUAL: \${it.visual}\nACTION: \${it.action}\nDIALOGUE: \${it.dialogue}" }
+                                            val exportText = "NOVA AI STORY\n\nIDEA: $prompt\n\n\${if (aiResult.isNotBlank()) aiResult else scenesText}"
+                                            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "NOVA AI Story"); putExtra(Intent.EXTRA_TEXT, exportText) }
+                                            context.startActivity(Intent.createChooser(send, "Export story plan"))
+                                            projectNotice = "Choose an app to share or save your story plan."
+                                        }, modifier = Modifier.weight(1f)) { Text("Export / Share") }
+                                    }
+                                    if (projectNotice.isNotBlank()) Text(projectNotice, color = cyan, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -134,6 +182,25 @@ private fun NovaAiApp() {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("AI-GENERATED STORY PLAN", color = cyan, fontWeight = FontWeight.Bold)
                                         Text(aiResult, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+                        if (projects.isNotEmpty()) {
+                            item { Text("SAVED PROJECTS", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                            items(projects, key = { it.id }) { saved ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29)), shape = RoundedCornerShape(14.dp)) {
+                                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text(saved.name, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(saved.prompt, color = muted, fontSize = 12.sp, maxLines = 2)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(onClick = { prompt = saved.prompt; plan = saved.scenes; aiResult = saved.aiText; projectNotice = "Project loaded." }) { Text("Open") }
+                                            TextButton(onClick = {
+                                                projects = projects.filterNot { it.id == saved.id }
+                                                prefs.edit().putString("projects_json", writeProjects(projects)).apply()
+                                                projectNotice = "Project deleted."
+                                            }) { Text("Delete", color = Color(0xFFFCA5A5)) }
+                                        }
                                     }
                                 }
                             }
