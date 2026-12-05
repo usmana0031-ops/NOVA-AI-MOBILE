@@ -42,4 +42,30 @@ object AiClient {
             connection.disconnect()
         }
     }
+    fun discoverModel(baseUrl: String, apiKey: String, autoSelect: Boolean): String {
+        val endpoint = baseUrl.trim().trimEnd('/') +
+            if (baseUrl.trim().endsWith("/models")) "" else "/models"
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader().use { it.readText() }
+            if (status !in 200..299) throw IllegalStateException("Model discovery failed ($status): ${response.take(220)}")
+            val data = JSONObject(response).optJSONArray("data")
+                ?: throw IllegalStateException("Provider did not return a compatible model list.")
+            val ids = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }
+            if (ids.isEmpty()) throw IllegalStateException("No models were returned by this provider.")
+            if (!autoSelect) return ids.first()
+            val preferred = listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1", "gpt-4")
+            return preferred.firstNotNullOfOrNull { choice -> ids.firstOrNull { it.equals(choice, ignoreCase = true) || it.endsWith("/$choice", ignoreCase = true) } } ?: ids.first()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
 }
