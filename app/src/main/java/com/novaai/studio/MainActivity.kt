@@ -174,6 +174,8 @@ private fun NovaAiApp() {
     var endSeconds by rememberSaveable { mutableStateOf("15") }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
+    var sceneReelBusy by remember { mutableStateOf(false) }
+    var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
     val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         videoUri = uri
         videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
@@ -194,6 +196,22 @@ private fun NovaAiApp() {
                 } finally { videoBusy = false }
             }
         } else videoStatus = "Select a source video before exporting."
+    }
+    val sceneReelExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
+        val sceneUris = plan.mapNotNull { it.mediaUri?.let(Uri::parse) }
+        if (outputUri != null && sceneUris.isNotEmpty()) {
+            sceneReelBusy = true
+            sceneReelStatus = "Composing scene media into MP4…"
+            scope.launch {
+                try {
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri)
+                    sceneReelStatus = "Scene reel MP4 exported successfully. Images display for 5 seconds; video clips play in sequence. Source clip audio is muted."
+                } catch (e: Exception) {
+                    sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
+                } finally { sceneReelBusy = false }
+            }
+        } else if (outputUri == null) sceneReelStatus = "Export cancelled."
+        else sceneReelStatus = "Assign media to at least one scene first."
     }
     val voiceExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { outputUri ->
         val exportText = voiceText.ifBlank { plan.joinToString("\n\n") { scene -> "${scene.title}. ${scene.dialogue}" } }.ifBlank { aiResult }
@@ -486,7 +504,7 @@ private fun NovaAiApp() {
                                                 }
                                             }
                                         }
-                                        Text(if (assignedAsset == null) "No media linked to this scene yet." else "This scene is linked to a gallery asset. Final video composition is a separate upcoming feature.", color = muted, fontSize = 11.sp)
+                                        Text(if (assignedAsset == null) "No media linked to this scene yet." else "This scene is linked to a gallery asset and can be included in Scene Reel MP4 export.", color = muted, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -499,6 +517,13 @@ private fun NovaAiApp() {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Trim a clip and export MP4", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
+                                    Divider(color = Color(0xFF344158))
+                                    Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Create one MP4 from the gallery assets assigned to your story scenes. Images become 5-second clips; selected videos are placed in scene order. This first compositor is visual-only and mutes source clip audio.", color = muted, fontSize = 12.sp)
+                                    Text("Assigned scene assets: ${plan.count { !it.mediaUri.isNullOrBlank() }}", color = cyan, fontSize = 12.sp)
+                                    Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export assigned scenes as MP4") }
+                                    Text(sceneReelStatus, color = if (sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+
                                     OutlinedButton(onClick = { videoPickerLauncher.launch("video/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (videoUri == null) "Choose video" else "Choose another video") }
                                     Text(if (videoUri == null) "No source video selected" else "Source video selected", color = cyan, fontSize = 12.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
