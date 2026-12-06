@@ -116,7 +116,7 @@ private fun readProjectZip(input: InputStream): Map<String, String> {
         var entry = zip.nextEntry
         while (entry != null) {
             if (!entry.isDirectory) {
-                val path = entry.name.replace('\\\\', '/')
+                val path = entry.name.replace('\\', '/')
                 val parts = path.split('/')
                 require(path.isNotBlank() && !path.startsWith("/") &&
                     !path.matches(Regex("^[A-Za-z]:.*")) &&
