@@ -33,6 +33,12 @@ class AiEndpointTest {
     }
     @Test fun rejectsPathTraversal() {
         assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/v1/../private") }
+        assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/v1/%2e%2e/private") }
+        assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/v1/%2e%2e%2fprivate") }
+    }
+    @Test fun rejectsBackslashAndControlCharactersInPath() {
+        assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/v1\\\\private") }
+        assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/v1/%0a/private") }
     }
     @Test fun rejectsMissingHostAndBlankInput() {
         assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("") }
