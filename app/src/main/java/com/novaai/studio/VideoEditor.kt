@@ -265,21 +265,26 @@ object VideoEditor {
             val duration = sceneDurationsSeconds.getOrNull(index)?.coerceIn(2, 20) ?: imageDurationSeconds.coerceIn(2, 20)
             val isImage = mime.startsWith("image/")
             // Read video metadata once and reuse the same resolved duration for clipping and timeline math.
-            val actualSceneDurationMs = if (isImage) {
-                duration * 1000L
+            val requestedDurationMs = duration * 1000L
+            val sourceDurationMs = if (isImage) {
+                null
             } else {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(context, uri)
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull()?.takeIf { it > 0L }?.let { minOf(it, duration * 1000L) }
-                        ?: duration * 1000L
+                        ?.toLongOrNull()?.takeIf { it > 0L }
                 } catch (_: Exception) {
-                    duration * 1000L
+                    null
                 } finally {
                     retriever.release()
                 }
             }
+            val actualSceneDurationMs = SceneTimeline.resolveSceneDurationMs(
+                isImage = isImage,
+                requestedDurationMs = requestedDurationMs,
+                sourceDurationMs = sourceDurationMs
+            )
             val mediaItem = if (isImage) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
             } else {
