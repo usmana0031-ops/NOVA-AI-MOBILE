@@ -246,9 +246,11 @@ object VideoEditor {
         subtitleFontSizePx: Int = 25,
         subtitleBottomPaddingPx: Int = 18,
         musicVolume: Float = 0.22f,
-        voiceoverVolume: Float = 1f
+        voiceoverVolume: Float = 1f,
+        exportFrameRate: Int = 30
     ) {
-        require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+        require(sceneMedia.isNotEmpty())
+        val frameRate = VideoExportFrameRate.normalize(exportFrameRate) { "Assign gallery media to at least one scene first." }
 
         // Preflight selected sources before creating temporary assets or starting Transformer.
         fun verifyReadableSource(uri: Uri, label: String, allowedTypes: List<String>) {
@@ -299,7 +301,7 @@ object VideoEditor {
                 bitmap.recycle()
             }
             val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(titleDurationMs).build()
-            return EditedMediaItem.Builder(item).setFrameRate(30).setRemoveAudio(true).build()
+            return EditedMediaItem.Builder(item).setFrameRate(frameRate).setRemoveAudio(true).build()
         }
         val editedItems = mutableListOf<EditedMediaItem>()
         if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
@@ -338,7 +340,7 @@ object VideoEditor {
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
             sceneTimelineDurationsMs += actualSceneDurationMs
-            val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
+            val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(frameRate).setRemoveAudio(true)
             val dialogue = sceneDialogues.getOrNull(index).orEmpty()
             if (burnInSubtitles && dialogue.isNotBlank()) {
                 val subtitleOverlay = SceneSubtitleOverlay(dialogue, actualSceneDurationMs, subtitleFontSizePx, subtitleBottomPaddingPx)
@@ -360,7 +362,7 @@ object VideoEditor {
                     bitmap.recycle()
                 }
                 val transitionItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(pauseMs).build()
-                editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(30).setRemoveAudio(true).build()
+                editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(frameRate).setRemoveAudio(true).build()
             }
         }
         if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
