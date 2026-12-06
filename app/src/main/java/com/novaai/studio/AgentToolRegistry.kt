@@ -1,0 +1,91 @@
+package com.novaai.studio
+
+/**
+ * Allowlist of actions NOVA can actually invoke.
+ *
+ * Model output is never treated as executable code: it can only select a registered id
+ * and provide bounded string arguments for that exact handler.
+ */
+internal class AgentToolRegistry private constructor(
+    private val tools: Map<String, RegisteredAgentTool>
+) {
+    data class RegisteredAgentTool(
+        val policy: AgentTool,
+        val description: String,
+        val requiredArguments: Set<String>,
+        val optionalArguments: Set<String> = emptySet(),
+        val handler: (Map<String, String>) -> String
+    ) {
+        init {
+            require(description.isNotBlank())
+            require(requiredArguments.intersect(optionalArguments).isEmpty())
+        }
+
+        fun validate(arguments: Map<String, String>) {
+            val unknown = arguments.keys - requiredArguments - optionalArguments
+            require(unknown.isEmpty()) { "Unsupported argument(s): ${unknown.joinToString()}" }
+            val missing = requiredArguments - arguments.keys
+            require(missing.isEmpty()) { "Missing argument(s): ${missing.joinToString()}" }
+            arguments.forEach { (key, value) ->
+                require(key.isNotBlank() && value.length <= 24_000) { "Argument '$key' is invalid or too large." }
+            }
+        }
+    }
+
+    fun toolIds(): Set<String> = tools.keys
+
+    fun find(toolId: String): RegisteredAgentTool? = tools[toolId]
+
+    /** Executes only a step already marked RUNNING by AgentTaskEngine. */
+    fun executeAuthorized(plan: AgentTaskPlan, stepId: String): String {
+        require(plan.status == AgentPlanStatus.RUNNING) { "Task plan has not authorized execution." }
+        val step = plan.steps.firstOrNull { it.id == stepId }
+            ?: throw IllegalArgumentException("Unknown task step.")
+        require(step.status == AgentStepStatus.RUNNING) { "Task step has not been authorized." }
+        val registered = tools[step.tool.id]
+            ?: throw IllegalArgumentException("Tool is not registered: ${step.tool.id}")
+        require(registered.policy == step.tool) { "Task tool policy does not match the registered tool." }
+        registered.validate(step.arguments)
+        return registered.handler(step.arguments).also {
+            require(it.isNotBlank()) { "Registered tool returned an empty result." }
+        }
+    }
+
+    companion object {
+        fun create(vararg registeredTools: RegisteredAgentTool): AgentToolRegistry {
+            val duplicate = registeredTools.groupBy { it.policy.id }.filterValues { it.size > 1 }.keys
+            require(duplicate.isEmpty()) { "Duplicate tool id(s): ${duplicate.joinToString()}" }
+            return AgentToolRegistry(registeredTools.associateBy { it.policy.id })
+        }
+
+        /**
+         * The only currently wired agent action: create editable Story Studio scenes.
+         * The host app supplies the real scene-edit callback.
+         */
+        fun storyStudio(onCreateScenes: (story: String, sceneCount: Int, heroName: String, heroDescription: String) -> String) =
+            create(RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "story_to_scenes",
+                    requiredPermissions = setOf(AgentPermission.PROJECT_EDIT),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Convert an approved story brief into editable local Story Studio scenes.",
+                requiredArguments = setOf("story", "scene_count"),
+                optionalArguments = setOf("hero_name", "hero_description"),
+                handler = { args ->
+                    val count = args.getValue("scene_count").toIntOrNull()
+                        ?: throw IllegalArgumentException("scene_count must be a whole number.")
+                    require(count in 1..60) { "scene_count must be between 1 and 60." }
+                    val story = args.getValue("story").trim()
+                    require(story.isNotBlank()) { "Story cannot be blank." }
+                    onCreateScenes(
+                        story,
+                        count,
+                        args["hero_name"].orEmpty().take(80),
+                        args["hero_description"].orEmpty().take(1_000)
+                    )
+                }
+            ))
+    }
+}
