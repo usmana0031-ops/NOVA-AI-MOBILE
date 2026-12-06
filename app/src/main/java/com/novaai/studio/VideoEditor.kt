@@ -263,29 +263,31 @@ object VideoEditor {
         sceneMedia.forEachIndexed { index, uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
             val duration = sceneDurationsSeconds.getOrNull(index)?.coerceIn(2, 20) ?: imageDurationSeconds.coerceIn(2, 20)
-            val mediaItem = if (mime.startsWith("image/")) {
-                MediaItem.Builder().setUri(uri).setImageDurationMs(duration * 1000L).build()
+            val isImage = mime.startsWith("image/")
+            // Read video metadata once and reuse the same resolved duration for clipping and timeline math.
+            val actualSceneDurationMs = if (isImage) {
+                duration * 1000L
             } else {
-                val retriever = MediaMetadataRetriever()
-                val sourceDurationMs = try {
-                    retriever.setDataSource(context, uri)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                } catch (_: Exception) { null } finally { retriever.release() }
-                val clipEndMs = sourceDurationMs?.takeIf { it > 0L }?.let { minOf(it, duration * 1000L) } ?: duration * 1000L
-                val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(0L)
-                    .setEndPositionMs(clipEndMs)
-                    .build()
-                MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
-            }
-            val actualSceneDurationMs = if (mime.startsWith("image/")) duration * 1000L else {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(context, uri)
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toLongOrNull()?.takeIf { it > 0L }?.let { minOf(it, duration * 1000L) }
                         ?: duration * 1000L
-                } catch (_: Exception) { duration * 1000L } finally { retriever.release() }
+                } catch (_: Exception) {
+                    duration * 1000L
+                } finally {
+                    retriever.release()
+                }
+            }
+            val mediaItem = if (isImage) {
+                MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
+            } else {
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(0L)
+                    .setEndPositionMs(actualSceneDurationMs)
+                    .build()
+                MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
             timelineDurationMs += actualSceneDurationMs
             val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
