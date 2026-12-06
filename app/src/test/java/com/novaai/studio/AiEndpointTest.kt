@@ -18,8 +18,8 @@ class AiEndpointTest {
         assertEquals("https://example.com/v1/models", AiEndpoint.models("https://example.com/v1/chat/completions").toString())
         assertEquals("https://example.com/v1/chat/completions", AiEndpoint.chatCompletions("https://example.com/v1/models").toString())
     }
-    @Test fun encodesSpacesInBasePath() {
-        assertEquals("https://example.com/my%20provider/chat/completions", AiEndpoint.chatCompletions("https://example.com/my provider").toString())
+    @Test fun rejectsMalformedUrlContainingSpaces() {
+        assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("https://example.com/my provider") }
     }
     @Test fun rejectsPlainHttp() {
         assertThrows(IllegalArgumentException::class.java) { AiEndpoint.chatCompletions("http://example.com/v1") }
