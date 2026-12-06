@@ -39,21 +39,39 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private class GainAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
+private class GainAudioProcessor(
+    private val gain: Float,
+    private val envelope: AudioFadeEnvelope
+) : BaseAudioProcessor() {
+    private var processedFrames = 0L
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+        return if ((inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
+            inputAudioFormat.sampleRate > 0 && inputAudioFormat.channelCount > 0
+        ) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
     }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val encoding = inputAudioFormat.encoding
-        val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
+        val channels = inputAudioFormat.channelCount
+        val frameBytes = bytesPerSample * channels
         val source = inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        outputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        when (encoding) {
-            C.ENCODING_PCM_16BIT -> while (source.remaining() >= 2) {
-                val sample = source.short.toInt()
-                outputBuffer.putShort((sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+        val outputBuffer = replaceOutputBuffer(source.remaining()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        while (source.remaining() >= frameBytes) {
+            val timeMs = processedFrames * 1000L / inputAudioFormat.sampleRate
+            val frameGain = gain.coerceIn(0f, 1f) * envelope.gainAt(timeMs)
+            repeat(channels) {
+                when (encoding) {
+                    C.ENCODING_PCM_16BIT -> {
+                        val sample = source.short.toInt()
+                        outputBuffer.putShort((sample * frameGain).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                    }
+                    C.ENCODING_PCM_FLOAT -> outputBuffer.putFloat((source.float * frameGain).coerceIn(-1f, 1f))
+                }
             }
-            C.ENCODING_PCM_FLOAT -> while (source.remaining() >= 4) outputBuffer.putFloat((source.float * gain).coerceIn(-1f, 1f))
+            processedFrames++
         }
         outputBuffer.flip()
     }
@@ -155,7 +173,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
+    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0), outputAspectRatio: Float? = null) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
         val mime = context.contentResolver.getType(input)?.lowercase()
@@ -171,6 +189,20 @@ object VideoEditor {
             }
         } ?: throw IllegalArgumentException("Could not read the source video duration. Try another video file.")
         range.requireWithinDuration(sourceDurationMs)
+        val effectiveCrop = outputAspectRatio?.let { targetAspect ->
+            val retriever = MediaMetadataRetriever()
+            val dimensions = try {
+                retriever.setDataSource(context, input)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video width.")
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video height.")
+                if (rotation.degrees == 90f || rotation.degrees == 270f) height to width else width to height
+            } finally {
+                retriever.release()
+            }
+            VideoCrop.centeredForAspect(dimensions.first, dimensions.second, targetAspect)
+        } ?: crop
 
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(range.startMs)
@@ -181,7 +213,7 @@ object VideoEditor {
             .build()
         val item = EditedMediaItem.Builder(
             MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
-        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(crop.left, crop.right, crop.bottom, crop.top)))).build()
+        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(effectiveCrop.left, effectiveCrop.right, effectiveCrop.bottom, effectiveCrop.top)))).build()
         val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
         val composition = Composition.Builder(listOf(sequence)).build()
         val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
@@ -247,7 +279,13 @@ object VideoEditor {
         subtitleBottomPaddingPx: Int = 18,
         musicVolume: Float = 0.22f,
         voiceoverVolume: Float = 1f,
-        exportFrameRate: Int = 30
+        exportFrameRate: Int = 30,
+        sceneClipStartMs: List<Long> = emptyList(),
+        sceneClipEndMs: List<Long?> = emptyList(),
+        musicFadeInSeconds: Float = 1.2f,
+        musicFadeOutSeconds: Float = 2f,
+        voiceFadeInSeconds: Float = 0.15f,
+        voiceFadeOutSeconds: Float = 0.35f
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
@@ -325,17 +363,22 @@ object VideoEditor {
                     retriever.release()
                 }
             }
-            val actualSceneDurationMs = SceneTimeline.resolveSceneDurationMs(
-                isImage = isImage,
-                requestedDurationMs = requestedDurationMs,
-                sourceDurationMs = sourceDurationMs
-            )
+            val clipStartMs = if (isImage) 0L else sceneClipStartMs.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
+            val requestedClipEndMs = Math.addExact(clipStartMs, requestedDurationMs)
+            val configuredClipEndMs = if (isImage) requestedClipEndMs
+                else sceneClipEndMs.getOrNull(index) ?: requestedClipEndMs
+            val absoluteClipEndMs = if (isImage) requestedClipEndMs
+                else minOf(configuredClipEndMs, requestedClipEndMs, sourceDurationMs ?: configuredClipEndMs)
+            require(absoluteClipEndMs > clipStartMs) {
+                "Scene ${index + 1} has an empty or out-of-range video clip segment."
+            }
+            val actualSceneDurationMs = if (isImage) requestedDurationMs else absoluteClipEndMs - clipStartMs
             val mediaItem = if (isImage) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
             } else {
                 val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(0L)
-                    .setEndPositionMs(actualSceneDurationMs)
+                    .setStartPositionMs(clipStartMs)
+                    .setEndPositionMs(absoluteClipEndMs)
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
@@ -385,7 +428,7 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
@@ -395,7 +438,7 @@ object VideoEditor {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }

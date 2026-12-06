@@ -1,0 +1,95 @@
+package com.novaai.studio
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AgentToolRegistryTest {
+    private fun registry(calls: MutableList<String> = mutableListOf()) =
+        AgentToolRegistry.storyStudio { story, count, hero, description ->
+            calls += "$story|$count|$hero|$description"
+            "Created $count editable scenes."
+        }
+
+    @Test fun parsesOnlyRegisteredToolAndBoundedArguments() {
+        val json = """{"version":1,"steps":[{"id":"step_1","title":"Create scenes","tool_id":"story_to_scenes","arguments":{"story":"A brave pilot","scene_count":12,"hero_name":"Ari"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Make a story video", "plan-1", registry())
+        assertEquals("story_to_scenes", plan.steps.single().tool.id)
+        assertEquals("12", plan.steps.single().arguments["scene_count"])
+        assertEquals("Ari", plan.steps.single().arguments["hero_name"])
+        assertEquals(AgentPlanStatus.AWAITING_OWNER_APPROVAL, plan.status)
+    }
+
+    @Test fun rejectsUnknownModelProposedTool() {
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Run shell","tool_id":"shell_exec","arguments":{}}]}"""
+        val error = runCatching {
+            AgentTaskPlanParser.parse(json, "Do work", "p1", registry())
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("unavailable action"))
+    }
+
+    @Test fun rejectsUnexpectedArguments() {
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"2","shell":"rm -rf"}}]}"""
+        assertTrue(runCatching {
+            AgentTaskPlanParser.parse(json, "Do work", "p1", registry())
+        }.isFailure)
+    }
+
+    @Test fun rejectsOutOfRangeStepCountAtExecution() {
+        val calls = mutableListOf<String>()
+        val tools = registry(calls)
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"61"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Do work", "p1", tools)
+        val approved = AgentTaskEngine.approvePlan(plan, setOf(AgentPermission.PROJECT_EDIT)) as AgentPolicyResult.Allowed
+        val individuallyApproved = AgentTaskEngine.approveSensitiveStep(approved.plan, "s1") as AgentPolicyResult.Allowed
+        val running = AgentTaskEngine.authorizeNextStep(individuallyApproved.plan) as AgentPolicyResult.Allowed
+        assertTrue(runCatching { tools.executeAuthorized(running.plan, "s1") }.isFailure)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun handlerCannotRunBeforeEngineAuthorization() {
+        val calls = mutableListOf<String>()
+        val tools = registry(calls)
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"2"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Do work", "p1", tools)
+        assertTrue(runCatching { tools.executeAuthorized(plan, "s1") }.isFailure)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun executesOnlyAfterPlanAndSensitiveActionApproval() {
+        val calls = mutableListOf<String>()
+        val tools = registry(calls)
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"2","hero_name":"Mira"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Do work", "p1", tools)
+        val approved = AgentTaskEngine.approvePlan(plan, setOf(AgentPermission.PROJECT_EDIT)) as AgentPolicyResult.Allowed
+        assertTrue(AgentTaskEngine.authorizeNextStep(approved.plan) is AgentPolicyResult.Blocked)
+        val sensitive = AgentTaskEngine.approveSensitiveStep(approved.plan, "s1") as AgentPolicyResult.Allowed
+        val running = AgentTaskEngine.authorizeNextStep(sensitive.plan) as AgentPolicyResult.Allowed
+        assertEquals("Created 2 editable scenes.", tools.executeAuthorized(running.plan, "s1"))
+        assertEquals(listOf("Hi|2|Mira|"), calls)
+    }
+
+    @Test fun rejectsInvalidPlanVersionAndExcessSteps() {
+        assertTrue(runCatching {
+            AgentTaskPlanParser.parse("""{"version":2,"steps":[]}""", "Do work", "p1", registry())
+        }.isFailure)
+        val many = (1..9).joinToString(",") { """{"id":"s$it","title":"x","tool_id":"story_to_scenes","arguments":{"story":"x","scene_count":"1"}}""" }
+        assertTrue(runCatching {
+            AgentTaskPlanParser.parse("""{"version":1,"steps":[$many]}""", "Do work", "p1", registry())
+        }.isFailure)
+    }
+
+    @Test fun registryRechecksPermissionAndSeparateApprovalAtExecution() {
+        val calls = mutableListOf<String>()
+        val tools = registry(calls)
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"2"}}]}"""
+        val parsed = AgentTaskPlanParser.parse(json, "Do work", "p1", tools)
+        val running = parsed.copy(
+            status = AgentPlanStatus.RUNNING,
+            steps = parsed.steps.map { it.copy(status = AgentStepStatus.RUNNING) }
+        )
+        assertTrue(runCatching { tools.executeAuthorized(running, "s1") }.isFailure)
+        val permissionGranted = running.copy(grantedPermissions = setOf(AgentPermission.PROJECT_EDIT))
+        assertTrue(runCatching { tools.executeAuthorized(permissionGranted, "s1") }.isFailure)
+        assertTrue(calls.isEmpty())
+    }
+}
