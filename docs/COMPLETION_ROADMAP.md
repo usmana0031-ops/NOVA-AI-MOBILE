@@ -94,3 +94,18 @@ The project is complete only when:
 - Remote build execution and arbitrary code execution are not implemented.
 - Target-device playback/export and signed release validation remain outstanding.
 - README build instructions must match the actual CI/tooling setup; no Gradle wrapper is currently tracked.
+
+
+## Personal AI action execution — initial milestone
+
+- [x] Strict JSON task-plan parser with version, step-count, identifier, argument, and size validation
+- [x] Local allowlist registry; unknown model-proposed tools fail closed
+- [x] Registered Story Studio scene-creation handler
+- [x] Explicit plan permission approval and separate sensitive-action approval
+- [x] Execute only after the policy engine marks the step RUNNING
+- [x] Unit coverage for unknown tools, malformed plans, argument validation, authorization, and successful handler invocation
+- [ ] Expand registry only when each new capability has a real implementation and tests
+- [ ] Add persistent task history and recovery across process restarts
+- [ ] Add more local tools (media organization, project export) with granular permission scopes
+- [ ] Add provider-backed image/video/audio tools with cost estimates and explicit per-operation consent
+- [ ] General task execution across Android apps remains unsupported
