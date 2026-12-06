@@ -2623,7 +2623,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
     var playheadMs by rememberSaveable { mutableLongStateOf(0L) }
     var selectedClipId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedClip = clips.firstOrNull { it.id == selectedClipId }
-    playheadMs = playheadMs.coerceIn(0L, totalDuration)
+    val playheadPositionMs = playheadMs.coerceIn(0L, totalDuration)
     val scrollState = rememberScrollState()
     val timelineScope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -2640,10 +2640,10 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("PLAYHEAD", color = Color(0xFFF87171), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
-            Text(SceneTimeline.formatDuration(playheadMs), color = Color.White, fontSize = 10.sp)
+            Text(SceneTimeline.formatDuration(playheadPositionMs), color = Color.White, fontSize = 10.sp)
         }
         Slider(
-            value = playheadMs.toFloat(),
+            value = playheadPositionMs.toFloat(),
             onValueChange = { playheadMs = it.toLong().coerceIn(0L, totalDuration) },
             valueRange = 0f..totalDuration.toFloat(),
             modifier = Modifier.fillMaxWidth()
@@ -2716,7 +2716,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                     }
                                 }
                             }
-                            val playheadX = virtualWidth * (playheadMs.toFloat() / totalDuration).coerceIn(0f, 1f)
+                            val playheadX = virtualWidth * (playheadPositionMs.toFloat() / totalDuration).coerceIn(0f, 1f)
                             Box(
                                 Modifier.offset(x = playheadX).width(2.dp).fillMaxHeight()
                                     .background(Color(0xFFF87171))
