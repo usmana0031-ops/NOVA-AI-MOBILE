@@ -75,7 +75,8 @@ internal object VideoGenerationProviderMapper {
             VideoProviderSnapshot.State.PROCESSING -> updateProgress(snapshot.progressPercent.coerceAtMost(99))
             VideoProviderSnapshot.State.SUCCEEDED -> complete(requireNotNull(snapshot.resultUrl))
             VideoProviderSnapshot.State.FAILED -> fail(requireNotNull(snapshot.errorMessage))
-            VideoProviderSnapshot.State.CANCELLING -> requestCancellation()
+            VideoProviderSnapshot.State.CANCELLING ->
+                if (status == VideoGenerationStatus.CANCELLING) this else requestCancellation()
             VideoProviderSnapshot.State.CANCELLED ->
                 if (status == VideoGenerationStatus.CANCELLING) markCancelled()
                 else throw IllegalStateException("Provider cancelled a job that was not locally cancelling.")
