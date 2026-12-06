@@ -1128,6 +1128,16 @@ private fun NovaAiApp() {
                     }
                     "Video Editor" -> {
                         item {
+                            val previewScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
+                            val estimatedRuntimeMs = if (previewScenes.isEmpty()) 0L else runCatching {
+                                val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
+                                SceneTimeline.calculateTotalDurationMs(
+                                    sceneDurationsMs = previewScenes.map { it.durationSeconds.coerceIn(2, 20) * 1_000L },
+                                    transitions = previewScenes.map { it.transitionAfter },
+                                    openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L,
+                                    endingTitleDurationMs = if (endingTitle.isNotBlank()) titleMs else 0L
+                                )
+                            }.getOrDefault(0L)
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
@@ -1140,7 +1150,16 @@ private fun NovaAiApp() {
                                     OutlinedTextField(value = openingTitle, onValueChange = { value -> openingTitle = value.take(60); prefs.edit().putString("opening_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = endingTitle, onValueChange = { value -> endingTitle = value.take(60); prefs.edit().putString("ending_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = titleDurationText, onValueChange = { titleDurationText = it.filter(Char::isDigit).take(1) }, modifier = Modifier.fillMaxWidth(), label = { Text("Title card duration (2–8 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                    Text("Assigned scene assets: ${plan.count { !it.mediaUri.isNullOrBlank() }}", color = cyan, fontSize = 12.sp)
+                                     Text("Assigned scene assets: ${previewScenes.size}", color = cyan, fontSize = 12.sp)
+                                     Text(
+                                         if (previewScenes.isEmpty()) "ESTIMATED REEL LENGTH • Assign scene media to calculate"
+                                         else "ESTIMATED REEL LENGTH • ${SceneTimeline.formatDuration(estimatedRuntimeMs)}",
+                                         color = Color(0xFF86EFAC),
+                                         fontWeight = FontWeight.Bold,
+                                         fontSize = 13.sp
+                                     )
+                                     Text("Estimate uses each assigned scene's selected duration plus title cards and black-pause transitions. Video clips shorter than the selected duration can make the final export shorter.",
+                                         color = muted, fontSize = 11.sp)
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)

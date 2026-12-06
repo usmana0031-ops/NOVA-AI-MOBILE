@@ -22,6 +22,20 @@ internal object SceneTimeline {
             ?: requestedDurationMs
     }
 
+    /**
+     * Formats a non-negative timeline duration for compact editor previews.
+     * Rounds partial seconds up so the displayed runtime never understates the export.
+     */
+    fun formatDuration(milliseconds: Long): String {
+        require(milliseconds >= 0L) { "Duration cannot be negative." }
+        val totalSeconds = milliseconds / 1_000L + if (milliseconds % 1_000L == 0L) 0L else 1L
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) "%02d:%02d:%02d".format(hours, minutes, seconds)
+        else "%02d:%02d".format(totalSeconds / 60L, seconds)
+    }
+
     /** Duration of the supported visual pause transitions. */
     fun transitionPauseDurationMs(transition: String): Long = when (transition) {
         "Black pause 0.4s" -> 400L

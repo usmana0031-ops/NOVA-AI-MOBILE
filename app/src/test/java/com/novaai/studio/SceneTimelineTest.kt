@@ -72,6 +72,24 @@ class SceneTimelineTest {
         )
     }
 
+
+    @Test
+    fun formatsTimelineDurationAsMinutesAndSeconds() {
+        assertEquals("00:00", SceneTimeline.formatDuration(0L))
+        assertEquals("00:05", SceneTimeline.formatDuration(4_001L))
+        assertEquals("01:05", SceneTimeline.formatDuration(65_000L))
+    }
+
+    @Test
+    fun formatsLongTimelineDurationWithHours() {
+        assertEquals("01:01:02", SceneTimeline.formatDuration(3_662_000L))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeFormattedDuration() {
+        SceneTimeline.formatDuration(-1L)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsEmptySceneTimeline() {
         SceneTimeline.calculateTotalDurationMs(emptyList(), emptyList())
