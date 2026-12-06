@@ -72,6 +72,29 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
     return (end - scene.clipStartMs).coerceIn(1L, requested)
 }
 
+private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f)
+
+private fun readSoundEffects(raw: String?): List<SoundEffectClip> = runCatching {
+    val array = JSONArray(raw ?: "[]")
+    (0 until array.length()).mapNotNull { i ->
+        val p = array.getJSONObject(i)
+        val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val duration = p.optLong("durationMs")
+        if (duration <= 0L) null else SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f))
+    }.take(MultiTrackTimeline.MAX_CLIPS)
+}.getOrDefault(emptyList())
+
+private fun writeSoundEffects(items: List<SoundEffectClip>): String {
+    val array = JSONArray()
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("gain", p.gain.toDouble())) }
+    return array.toString()
+}
+
+private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try { retriever.setDataSource(context, uri); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L } ?: error("Audio duration could not be read") } finally { retriever.release() }
+}
+
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut", val clipStartMs: Long = 0L, val clipEndMs: Long? = null)
 
 private fun buildProjectExportTimeline(
@@ -507,6 +530,8 @@ private fun NovaAiApp() {
     var selectedMedia by remember { mutableStateOf<List<Uri>>(try { val saved = JSONArray(prefs.getString("selected_media", "[]") ?: "[]"); (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { v -> v.isNotBlank() }?.let(Uri::parse) } } catch (_: Exception) { emptyList() }) }
     var backgroundAudioUri by remember { mutableStateOf(prefs.getString("background_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
+    var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
+    var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
     var musicFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_in_seconds", 1.2f).coerceIn(0f, 8f)) }
@@ -579,6 +604,17 @@ private fun NovaAiApp() {
             voiceoverAudioUri = uri
             prefs.edit().putString("voiceover_audio_uri", uri.toString()).apply()
         }
+    }
+    val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapNotNull { uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            SoundEffectClip("sfx_${System.currentTimeMillis()}_${soundEffects.size}", uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) {
+            soundEffects = (soundEffects + additions).take(MultiTrackTimeline.MAX_CLIPS)
+            prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
+            soundEffectNotice = "${additions.size} sound effect(s) added."
+        } else if (uris.isNotEmpty()) soundEffectNotice = "Audio duration could not be read; choose another audio file."
     }
     val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1441,7 +1477,7 @@ private fun NovaAiApp() {
                                     openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L
                                 )
                             }.getOrDefault(emptyList())
-                            val editorTimeline = runCatching {
+                            val baseEditorTimeline = runCatching {
                                 ProjectTimelineFactory.build(
                                     scenes = previewScenes.map { ProjectTimelineScene(it.mediaUri.orEmpty(), it.clipStartMs) },
                                     sceneSlots = sceneSlots,
@@ -1452,6 +1488,13 @@ private fun NovaAiApp() {
                                     voiceoverGain = voiceoverVolume
                                 )
                             }.getOrDefault(MultiTrackTimeline())
+                            val editorTimeline = runCatching {
+                                soundEffects.fold(baseEditorTimeline) { timeline, effect ->
+                                    val start = effect.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
+                                    val sourceEnd = minOf(effect.durationMs, (estimatedRuntimeMs - start).coerceAtLeast(0L))
+                                    if (sourceEnd <= 0L) timeline else timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain))
+                                }
+                            }.getOrDefault(baseEditorTimeline)
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
@@ -1688,6 +1731,25 @@ private fun NovaAiApp() {
                                         Text("VOICE FADE OUT • ${voiceFadeOutSeconds} sec", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Slider(value = voiceFadeOutSeconds, onValueChange = { voiceFadeOutSeconds = it; prefs.edit().putFloat("voice_fade_out_seconds", it).apply() }, valueRange = 0f..5f)
                                     }
+                                    Divider(color = Color(0xFF344158))
+                                    Text("SOUND EFFECTS TRACK • ${soundEffects.size} CLIP(S)", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Import multiple SFX clips, place them on the reel timeline, adjust position and gain, then include them in MP4 export.", color = muted, fontSize = 11.sp)
+                                    OutlinedButton(onClick = { soundEffectPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add sound effects") }
+                                    soundEffects.forEachIndexed { index, effect ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24213D))) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("SFX ${index + 1} • ${effect.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
+                                                    TextButton(onClick = { soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
+                                                }
+                                                Text("POSITION • ${SceneTimeline.formatDuration(effect.startMs)}", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
+                                                Text("VOLUME • ${(effect.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.gain, onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(gain = v) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..2f)
+                                            }
+                                        }
+                                    }
+                                    Text(soundEffectNotice, color = muted, fontSize = 11.sp)
                                     if (backgroundAudioUri != null && voiceoverAudioUri != null) {
                                         Text("Voice-forward mix: music is quieter by default.", color = muted, fontSize = 11.sp)
                                     }
