@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
-private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String, val selectedMedia: List<String> = emptyList(), val backgroundAudioUri: String? = null, val voiceoverAudioUri: String? = null, val openingTitle: String = "", val endingTitle: String = "", val titleDurationSeconds: Int = 3, val voiceText: String = "")
 private data class BundleCheck(val files: Int, val errors: List<String>, val warnings: List<String>)
 
 private fun extractAssistantFiles(response: String): Map<String, String> {
@@ -373,7 +373,15 @@ private fun readProjects(raw: String?): List<SavedProject> {
                 val s = sceneArray.getJSONObject(j)
                 ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut")
             }
-            SavedProject(p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"))
+            val mediaArray = p.optJSONArray("selectedMedia") ?: JSONArray()
+            val media = (0 until mediaArray.length()).mapNotNull { mediaArray.optString(it).takeIf { value -> value.isNotBlank() } }
+            SavedProject(
+                p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"),
+                media, p.optString("backgroundAudioUri").takeIf { it.isNotBlank() },
+                p.optString("voiceoverAudioUri").takeIf { it.isNotBlank() },
+                p.optString("openingTitle"), p.optString("endingTitle"),
+                p.optInt("titleDurationSeconds", 3).coerceIn(1, 10), p.optString("voiceText")
+            )
         }
     } catch (_: Exception) { emptyList() }
 }
@@ -382,7 +390,13 @@ private fun writeProjects(projects: List<SavedProject>): String {
     projects.forEach { p ->
         val scenes = JSONArray()
         p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter)) }
-        array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt).put("scenes", scenes).put("aiText", p.aiText))
+        val media = JSONArray()
+        p.selectedMedia.forEach { media.put(it) }
+        array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt)
+            .put("scenes", scenes).put("aiText", p.aiText).put("selectedMedia", media)
+            .put("backgroundAudioUri", p.backgroundAudioUri ?: "").put("voiceoverAudioUri", p.voiceoverAudioUri ?: "")
+            .put("openingTitle", p.openingTitle).put("endingTitle", p.endingTitle)
+            .put("titleDurationSeconds", p.titleDurationSeconds.coerceIn(1, 10)).put("voiceText", p.voiceText))
     }
     return array.toString()
 }
@@ -897,7 +911,12 @@ private fun NovaAiApp() {
                                         OutlinedButton(onClick = {
                                             if (prompt.isNotBlank() && (plan.isNotEmpty() || aiResult.isNotBlank())) {
                                                 val id = activeProjectId ?: System.currentTimeMillis()
-                                                val saved = SavedProject(id, prompt.trim().take(42), prompt, plan.toList(), aiResult)
+                                                val saved = SavedProject(
+                                                    id, prompt.trim().take(42), prompt, plan.toList(), aiResult,
+                                                    selectedMedia.map { it.toString() }, backgroundAudioUri?.toString(),
+                                                    voiceoverAudioUri?.toString(), openingTitle, endingTitle,
+                                                    titleDurationText.toIntOrNull()?.coerceIn(1, 10) ?: 3, voiceText
+                                                )
                                                 projects = listOf(saved) + projects.filterNot { it.id == id || it.prompt == prompt }
                                                 activeProjectId = id
                                                 prefs.edit().putString("projects_json", writeProjects(projects)).apply()
@@ -940,7 +959,20 @@ private fun NovaAiApp() {
                                         Text(saved.name, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(saved.prompt, color = muted, fontSize = 12.sp, maxLines = 2)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { activeProjectId = saved.id; prompt = saved.prompt; plan = saved.scenes; aiResult = saved.aiText; projectNotice = "Project loaded. Save changes to update this project." }) { Text("Open") }
+                                            TextButton(onClick = {
+                                                activeProjectId = saved.id
+                                                prompt = saved.prompt
+                                                plan = saved.scenes
+                                                aiResult = saved.aiText
+                                                selectedMedia = saved.selectedMedia.mapNotNull { raw -> runCatching { Uri.parse(raw) }.getOrNull() }
+                                                backgroundAudioUri = saved.backgroundAudioUri?.let(Uri::parse)
+                                                voiceoverAudioUri = saved.voiceoverAudioUri?.let(Uri::parse)
+                                                openingTitle = saved.openingTitle
+                                                endingTitle = saved.endingTitle
+                                                titleDurationText = saved.titleDurationSeconds.toString()
+                                                voiceText = saved.voiceText
+                                                projectNotice = "Project loaded with its media and audio selections. Save changes to update this project."
+                                            }) { Text("Open") }
                                             TextButton(onClick = {
                                                 projects = projects.filterNot { it.id == saved.id }
                                                 if (activeProjectId == saved.id) activeProjectId = null
