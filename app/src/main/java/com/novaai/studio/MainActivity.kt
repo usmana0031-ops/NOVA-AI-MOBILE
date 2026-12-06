@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5)
+private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
 private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
@@ -75,7 +75,7 @@ private fun readProjects(raw: String?): List<SavedProject> {
             val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
             val scenes = (0 until sceneArray.length()).map { j ->
                 val s = sceneArray.getJSONObject(j)
-                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20))
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut")
             }
             SavedProject(p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"))
         }
@@ -85,7 +85,7 @@ private fun writeProjects(projects: List<SavedProject>): String {
     val array = JSONArray()
     projects.forEach { p ->
         val scenes = JSONArray()
-        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20))) }
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter)) }
         array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt).put("scenes", scenes).put("aiText", p.aiText))
     }
     return array.toString()
@@ -221,12 +221,13 @@ private fun NovaAiApp() {
         val exportScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
         val sceneUris = exportScenes.mapNotNull { it.mediaUri?.let(Uri::parse) }
         val sceneDurations = exportScenes.map { it.durationSeconds.coerceIn(2, 20) }
+        val sceneTransitions = exportScenes.map { it.transitionAfter }
         if (outputUri != null && sceneUris.isNotEmpty()) {
             sceneReelBusy = true
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions)
                     sceneReelStatus = "Scene reel MP4 exported with title cards and selected audio tracks. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -518,6 +519,22 @@ private fun NovaAiApp() {
                                             Text("CLIP LENGTH", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             OutlinedTextField(value = scene.durationSeconds.toString(), onValueChange = { value -> val seconds = value.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(2, 20); if (seconds != null) plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(durationSeconds = seconds) else item } }, modifier = Modifier.width(105.dp), label = { Text("Seconds (2–20)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         }
+                                        var transitionMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
+                                        Text("TRANSITION AFTER THIS SCENE", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Box {
+                                            OutlinedButton(onClick = { transitionMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = sceneIndex < plan.lastIndex) {
+                                                Text(if (sceneIndex == plan.lastIndex) "Last scene • no transition" else scene.transitionAfter)
+                                            }
+                                            DropdownMenu(expanded = transitionMenuOpen, onDismissRequest = { transitionMenuOpen = false }) {
+                                                listOf("Cut", "Black pause 0.4s", "Black pause 0.8s").forEach { transition ->
+                                                    DropdownMenuItem(text = { Text(transition) }, onClick = {
+                                                        plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(transitionAfter = transition) else item }
+                                                        transitionMenuOpen = false
+                                                    })
+                                                }
+                                            }
+                                        }
+                                        Text("Black pause inserts a short black frame between scenes; Cut joins clips directly.", color = muted, fontSize = 10.sp)
                                         Text("VISUAL DIRECTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         OutlinedTextField(value = scene.visual, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("ACTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
