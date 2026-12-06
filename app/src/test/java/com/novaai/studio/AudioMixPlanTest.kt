@@ -115,6 +115,26 @@ class AudioMixPlanTest {
         assertEquals(400L, plan.clips.first { it.id == "voice-fade" }.fadeOutMs)
     }
 
+    @Test fun overlappingSoundEffectsKeepTheirOwnFadeEnvelopesWithoutAutoCrossfade() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            TimelineClip(
+                "impact-a", TimelineTrack.SOUND_EFFECT, "content://audio/impact-a",
+                1_000L, 0L, 2_000L, fadeInMs = 150L, fadeOutMs = 350L
+            ),
+            TimelineClip(
+                "impact-b", TimelineTrack.SOUND_EFFECT, "content://audio/impact-b",
+                2_500L, 0L, 1_500L, fadeInMs = 250L, fadeOutMs = 450L
+            )
+        )), 5_000L)
+        val first = plan.clipsOn(TimelineTrack.SOUND_EFFECT).first()
+        val second = plan.clipsOn(TimelineTrack.SOUND_EFFECT).last()
+        assertEquals(150L, first.fadeInMs)
+        assertEquals(350L, first.fadeOutMs)
+        assertEquals(250L, second.fadeInMs)
+        assertEquals(450L, second.fadeOutMs)
+        assertTrue(plan.hasOverlap(TimelineTrack.SOUND_EFFECT))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNegativeClipFadeDuration() {
         TimelineClip("bad-fade", TimelineTrack.MUSIC, "content://audio/bad", 0L, 0L, 1_000L, fadeInMs = -1L)
