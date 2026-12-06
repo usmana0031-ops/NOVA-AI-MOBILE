@@ -74,6 +74,20 @@ class AudioMixPlanTest {
             0L, 1_000L, 1f, Float.NaN)
     }
 
+    @Test fun playbackSpeedChangesTimelineDurationWithoutChangingSourceRange() {
+        val slowed = TimelineClip("slow", TimelineTrack.MUSIC, "content://audio/slow",
+            2_000L, 1_000L, 5_000L, playbackSpeed = 0.5f)
+        assertEquals(8_000L, slowed.durationMs)
+        assertEquals(10_000L, slowed.timelineEndMs)
+        assertEquals(4_000L, slowed.sourceEndMs - slowed.sourceStartMs)
+    }
+
+    @Test fun supportsTwoHundredPercentGainForAudioMixing() {
+        val boosted = clip("boosted", TimelineTrack.SOUND_EFFECT, 0L, 1_000L, 2f)
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(boosted)), 1_000L)
+        assertEquals(2f, plan.clips.single().gain)
+    }
+
     @Test fun emptyAudioMixIsValidForSilentExport() {
         val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(), 5_000L)
         assertTrue(plan.clips.isEmpty())
