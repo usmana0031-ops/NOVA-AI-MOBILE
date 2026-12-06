@@ -104,6 +104,53 @@ private fun checkAssistantBundle(response: String): BundleCheck {
     return BundleCheck(matches.size.coerceAtLeast(if (response.isNotBlank() && matches.isEmpty()) 1 else 0), errors.distinct(), warnings.distinct())
 }
 
+
+private fun inspectAndroidProject(files: Map<String, String>): List<String> {
+    val report = mutableListOf<String>()
+    if (files.isEmpty()) return listOf("ERROR • No project files loaded. Open a multi-file Android project in NOVA Code Lab first.")
+    val paths = files.keys.map { it.replace('\\\\', '/') }
+    fun fileEnding(vararg names: String): String? = files.entries.firstOrNull { (path, _) -> names.any { path.equals(it, true) } }?.value
+    val settings = fileEnding("settings.gradle", "settings.gradle.kts")
+    val rootBuild = fileEnding("build.gradle", "build.gradle.kts")
+    val appBuild = fileEnding("app/build.gradle", "app/build.gradle.kts")
+    val manifest = fileEnding("app/src/main/AndroidManifest.xml", "src/main/AndroidManifest.xml")
+    val kotlinFiles = files.filterKeys { it.endsWith(".kt", true) }
+    val javaFiles = files.filterKeys { it.endsWith(".java", true) }
+    if (settings == null) report += "ERROR • Missing settings.gradle or settings.gradle.kts."
+    else {
+        report += "PASS • Gradle settings file found."
+        if (!Regex("include\\s*\\(?[^\\n]*app", RegexOption.IGNORE_CASE).containsMatchIn(settings)) report += "WARNING • Could not confirm that the app module is included in Gradle settings."
+    }
+    if (rootBuild == null) report += "WARNING • Root build.gradle(.kts) not found; project may use another build layout."
+    else report += "PASS • Root Gradle build file found."
+    if (appBuild == null) report += "ERROR • Missing app/build.gradle or app/build.gradle.kts."
+    else {
+        report += "PASS • App module Gradle file found."
+        if (!Regex("com\\.android\\.application").containsMatchIn(appBuild)) report += "WARNING • Android application plugin was not detected in app Gradle configuration."
+        if (!Regex("applicationId\\s*=\\s*[\"']").containsMatchIn(appBuild)) report += "WARNING • applicationId was not detected; verify the Android package configuration."
+        if (!Regex("compileSdk").containsMatchIn(appBuild)) report += "WARNING • compileSdk was not detected."
+        if (!Regex("minSdk").containsMatchIn(appBuild)) report += "WARNING • minSdk was not detected."
+    }
+    if (manifest == null) report += "ERROR • AndroidManifest.xml not found in the app module."
+    else {
+        report += "PASS • Android manifest found."
+        if (!Regex("<application").containsMatchIn(manifest)) report += "ERROR • Manifest has no application element."
+        if (!Regex("<activity").containsMatchIn(manifest)) report += "WARNING • No activity declaration found in manifest."
+        if (!Regex("android.intent.action.MAIN").containsMatchIn(manifest) || !Regex("android.intent.category.LAUNCHER").containsMatchIn(manifest)) report += "WARNING • No standard launcher activity intent filter detected."
+    }
+    if (kotlinFiles.isEmpty() && javaFiles.isEmpty()) report += "ERROR • No Kotlin or Java source files found."
+    else report += "PASS • Found ${kotlinFiles.size} Kotlin and ${javaFiles.size} Java source file(s)."
+    val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
+    if (allSource.contains("TODO") || allSource.contains("FIXME")) report += "WARNING • TODO/FIXME markers remain in source files."
+    if (allSource.contains("fun main(") && manifest != null) report += "INFO • A main() function was found; confirm the Android launcher Activity is also implemented."
+    val unsafe = paths.filter { it.startsWith("/") || it.split('/').any { part -> part == ".." || part.isBlank() } }
+    if (unsafe.isNotEmpty()) report += "ERROR • Unsafe project paths detected: ${unsafe.size}."
+    val totalBytes = files.values.sumOf { it.toByteArray(Charsets.UTF_8).size }
+    report += "INFO • Source package size: ${totalBytes / 1024} KB across ${files.size} file(s)."
+    report += "LIMITATION • This is static inspection only. It does not run Gradle, compile code, resolve dependencies, execute tests, or install an APK."
+    return report
+}
+
 data class AssistantMessage(val role: String, val content: String)
 private fun readAssistantHistory(raw: String?): List<AssistantMessage> {
     if (raw.isNullOrBlank()) return emptyList()
@@ -276,6 +323,7 @@ private fun NovaAiApp() {
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
+    var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
     val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         videoUri = uri
         videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
@@ -481,7 +529,7 @@ private fun NovaAiApp() {
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        listOf("Story Studio", "Video Editor", "Characters", "Voice", "Personal AI", "AI Setup", "Owner").forEach { tab ->
+                        listOf("Story Studio", "Video Editor", "Characters", "Voice", "Personal AI", "Build Engine", "AI Setup", "Owner").forEach { tab ->
                             FilterChip(
                                 selected = selected == tab,
                                 onClick = { selected = tab },
@@ -503,6 +551,35 @@ private fun NovaAiApp() {
                     }
                 }
                 when (selected) {
+
+                    "Build Engine" -> {
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("NOVA BUILD ENGINE", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Android project diagnostics", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Text("Inspect the files currently open in Code Lab before sending the project to a real build environment.", color = muted, fontSize = 12.sp)
+                                    Text("Workspace: ${codeLabFiles.size} file(s)", color = cyan, fontWeight = FontWeight.SemiBold)
+                                    Button(onClick = { buildReport = inspectAndroidProject(codeLabFiles) }, enabled = codeLabFiles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Run project diagnostics") }
+                                    if (buildReport.isNotEmpty()) {
+                                        Divider(color = Color(0xFF344158))
+                                        Text("DIAGNOSTIC REPORT", color = cyan, fontWeight = FontWeight.Bold)
+                                        buildReport.forEach { line ->
+                                            val color = when {
+                                                line.startsWith("ERROR") -> Color(0xFFFCA5A5)
+                                                line.startsWith("WARNING") -> Color(0xFFFFD166)
+                                                line.startsWith("PASS") -> Color(0xFF86EFAC)
+                                                else -> muted
+                                            }
+                                            Text(line, color = color, fontSize = 12.sp)
+                                        }
+                                    }
+                                    Text("Next build stage: connect a secure, owner-approved remote build runner. No GitHub token is requested or stored in this phase.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
                     "Story Studio" -> {
                         item {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(22.dp)) {
