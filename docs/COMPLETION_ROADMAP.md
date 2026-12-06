@@ -24,7 +24,8 @@ A 10/10 release means every shipped control works, failures are recoverable, pri
 - Acceptance: clean CI build and all existing tests pass; no secrets in tracked files.
 
 ### Phase 1 — Personal AI agent foundation
-- Replace the single chat-only assistant flow with a modular agent core: conversation, task planner, capability registry, tool router, execution state, cancellation and audit log.
+- Add a deterministic owner-gated task state engine with plan approval, permission grants/revocation, per-action approval, one-step authorization, success/failure recording, retry, pause/resume, cancellation and audit history. This policy core is implemented with JVM tests; it is not yet connected to real registered tools or the Personal AI UI.
+- Continue replacing the single chat-only assistant flow with a modular agent core: conversation, task planner, capability registry, tool router and execution controller.
 - Add owner-defined permission tiers: local/read-only, create/edit project, external network, publish/share, destructive action and paid usage. Require a fresh confirmation for sensitive, external, paid or irreversible actions.
 - Add explicit task plans with preview/approval, progress, per-step results, retry, stop and rollback where possible. Never claim a task is complete until its tool reports success.
 - Add user-approved memory: retain selected preferences/project context, allow review/edit/forget controls, and do not silently train or modify the underlying model.
@@ -89,7 +90,7 @@ The project is complete only when:
 - Source-decoded audio waveform previews for background music and voice-over, plus adjustable export-level fade-in/fade-out envelopes; per-clip audio automation and on-device waveform/export verification remain outstanding.
 - Live crop preview and aspect-ratio presets are implemented in source; Motorola device verification remains outstanding.
 - End-to-end AI image generation, text-to-video generation, manga panel/sequence generation and multi-provider capability discovery need implementation and live smoke tests. Do not label partially implemented provider UI as a completed feature.
-- The Personal AI tab is currently a provider-backed chat and text/code export flow; multi-step tool orchestration, safe app actions, broad task execution and owner-approved persistent memory are not implemented.
+- The Personal AI tab remains provider-backed chat and text/code export, with a handoff to Story Studio. The new deterministic permission/state engine has unit tests, but the real task planner, registered tool adapters, execution UI, broad task execution and owner-approved persistent memory are not yet integrated.
 - Remote build execution and arbitrary code execution are not implemented.
 - Target-device playback/export and signed release validation remain outstanding.
 - README build instructions must match the actual CI/tooling setup; no Gradle wrapper is currently tracked.
