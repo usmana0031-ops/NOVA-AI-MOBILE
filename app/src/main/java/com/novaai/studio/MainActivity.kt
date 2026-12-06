@@ -26,6 +26,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +40,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -2624,9 +2627,10 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                             androidx.compose.foundation.layout.Box(
                                 Modifier.offset(x = maxWidth * startFraction).width(maxWidth * widthFraction).height(27.dp).align(androidx.compose.ui.Alignment.CenterStart)
                                     .pointerInput(clip.id, totalDuration) {
-                                        androidx.compose.foundation.gestures.detectDragGestures { change, dragAmount ->
+                                        val timelineWidthPx = size.width.coerceAtLeast(1).toFloat()
+                                        detectDragGestures { change, dragAmount ->
                                             change.consume()
-                                            val deltaMs = (dragAmount.x / size.width.coerceAtLeast(1).toFloat() * totalDuration).toLong()
+                                            val deltaMs = (dragAmount.x / timelineWidthPx * totalDuration).toLong()
                                             moveClip(clip.id, (clip.startMs + deltaMs).coerceIn(0L, totalDuration - 1L))
                                         }
                                     }
