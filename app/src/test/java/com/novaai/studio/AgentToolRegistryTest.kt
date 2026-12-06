@@ -77,4 +77,19 @@ class AgentToolRegistryTest {
             AgentTaskPlanParser.parse("""{"version":1,"steps":[$many]}""", "Do work", "p1", registry())
         }.isFailure)
     }
+
+    @Test fun registryRechecksPermissionAndSeparateApprovalAtExecution() {
+        val calls = mutableListOf<String>()
+        val tools = registry(calls)
+        val json = """{"version":1,"steps":[{"id":"s1","title":"Create","tool_id":"story_to_scenes","arguments":{"story":"Hi","scene_count":"2"}}]}"""
+        val parsed = AgentTaskPlanParser.parse(json, "Do work", "p1", tools)
+        val running = parsed.copy(
+            status = AgentPlanStatus.RUNNING,
+            steps = parsed.steps.map { it.copy(status = AgentStepStatus.RUNNING) }
+        )
+        assertTrue(runCatching { tools.executeAuthorized(running, "s1") }.isFailure)
+        val permissionGranted = running.copy(grantedPermissions = setOf(AgentPermission.PROJECT_EDIT))
+        assertTrue(runCatching { tools.executeAuthorized(permissionGranted, "s1") }.isFailure)
+        assertTrue(calls.isEmpty())
+    }
 }
