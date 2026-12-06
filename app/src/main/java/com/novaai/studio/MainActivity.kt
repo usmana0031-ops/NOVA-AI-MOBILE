@@ -102,7 +102,10 @@ private fun readSoundEffects(raw: String?): List<SoundEffectClip> = runCatching 
         val p = array.getJSONObject(i)
         val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val duration = p.optLong("durationMs")
-        if (duration <= 0L) null else SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("fadeInMs").coerceIn(0L, 60_000L), p.optLong("fadeOutMs").coerceIn(0L, 60_000L))
+        if (duration <= 0L) null else {
+            val fades = SoundEffectFadeSettings.fromRaw(p.optLong("fadeInMs"), p.optLong("fadeOutMs"), duration)
+            SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), fades.fadeInMs, fades.fadeOutMs)
+        }
     }.take(MultiTrackTimeline.MAX_CLIPS)
 }.getOrDefault(emptyList())
 
