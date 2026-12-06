@@ -281,7 +281,11 @@ object VideoEditor {
         voiceoverVolume: Float = 1f,
         exportFrameRate: Int = 30,
         sceneClipStartMs: List<Long> = emptyList(),
-        sceneClipEndMs: List<Long?> = emptyList()
+        sceneClipEndMs: List<Long?> = emptyList(),
+        musicFadeInSeconds: Float = 1.2f,
+        musicFadeOutSeconds: Float = 2f,
+        voiceFadeInSeconds: Float = 0.15f,
+        voiceFadeOutSeconds: Float = 0.35f
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
@@ -424,7 +428,7 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope(timelineDurationMs, fadeInMs = 1_200L, fadeOutMs = 2_000L))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
@@ -434,7 +438,7 @@ object VideoEditor {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope(timelineDurationMs, fadeInMs = 150L, fadeOutMs = 350L))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
