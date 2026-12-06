@@ -549,7 +549,10 @@ private fun NovaAiApp() {
     var startSeconds by rememberSaveable { mutableStateOf("0") }
     var endSeconds by rememberSaveable { mutableStateOf("15") }
     var trimRotation by rememberSaveable { mutableStateOf("0") }
-    var trimCropPercent by rememberSaveable { mutableFloatStateOf(0f) }
+    var trimCropLeft by rememberSaveable { mutableFloatStateOf(0f) }
+    var trimCropRight by rememberSaveable { mutableFloatStateOf(0f) }
+    var trimCropTop by rememberSaveable { mutableFloatStateOf(0f) }
+    var trimCropBottom by rememberSaveable { mutableFloatStateOf(0f) }
     var imageDurationText by rememberSaveable { mutableStateOf("5") }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
@@ -616,7 +619,7 @@ private fun NovaAiApp() {
             scope.launch {
                 try {
                     val range = VideoTrimRange.fromSeconds(startSeconds, endSeconds)
-                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs, VideoRotation(trimRotation.toFloat()).degrees, trimCropPercent.toInt()) }
+                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs, VideoRotation(trimRotation.toFloat()).degrees, VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt())) }
                     videoStatus = "MP4 export completed. Find it in the folder you selected."
                 } catch (e: Exception) {
                     videoStatus = e.message ?: "Export failed. Check the video and time range."
@@ -1295,9 +1298,16 @@ private fun NovaAiApp() {
                                             }
                                         }
                                     }
-                                    Text("CENTER CROP • ${trimCropPercent.toInt()}% INSET", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    Slider(value = trimCropPercent, onValueChange = { trimCropPercent = it }, valueRange = 0f..40f)
-                                    Text("Crop is applied equally from all four edges. Set 0% to keep the full frame.", color = muted, fontSize = 11.sp)
+                                    Text("FREEFORM CROP • ADJUST EACH EDGE", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("LEFT • ${trimCropLeft.toInt()}%", color = muted, fontSize = 11.sp)
+                                    Slider(value = trimCropLeft, onValueChange = { trimCropLeft = it }, valueRange = 0f..40f)
+                                    Text("RIGHT • ${trimCropRight.toInt()}%", color = muted, fontSize = 11.sp)
+                                    Slider(value = trimCropRight, onValueChange = { trimCropRight = it }, valueRange = 0f..40f)
+                                    Text("TOP • ${trimCropTop.toInt()}%", color = muted, fontSize = 11.sp)
+                                    Slider(value = trimCropTop, onValueChange = { trimCropTop = it }, valueRange = 0f..40f)
+                                    Text("BOTTOM • ${trimCropBottom.toInt()}%", color = muted, fontSize = 11.sp)
+                                    Slider(value = trimCropBottom, onValueChange = { trimCropBottom = it }, valueRange = 0f..40f)
+                                    Text("Each edge is adjustable independently. At least 20% of each frame dimension is preserved.", color = muted, fontSize = 11.sp)
                                     Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && runCatching { VideoTrimRange.fromSeconds(startSeconds, endSeconds) }.isSuccess && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
                                     if (videoBusy) {
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)

@@ -155,10 +155,9 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, cropPercent: Int = 0) {
+    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
-        val crop = VideoCrop(cropPercent)
         val mime = context.contentResolver.getType(input)?.lowercase()
         require(mime?.startsWith("video/") == true) { "Select a supported video file." }
         context.contentResolver.openAssetFileDescriptor(input, "r")?.use { }
