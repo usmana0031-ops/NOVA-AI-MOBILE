@@ -177,3 +177,43 @@ class CinematicShotDirectionTest {
         StoryPlanner.shotDirectionFor(-1)
     }
 }
+
+
+class SceneContinuityHandoffTest {
+    @Test
+    fun firstSceneEstablishesContinuityLedger() {
+        val note = StoryPlanner.continuityHandoffFor(0, 4)
+        assertTrue(note.contains("continuity ledger"))
+        assertTrue(note.contains("key props"))
+    }
+
+    @Test
+    fun middleSceneCarriesForwardPhysicalAndSpatialState() {
+        val note = StoryPlanner.continuityHandoffFor(1, 4)
+        assertTrue(note.contains("previous scene"))
+        assertTrue(note.contains("injuries"))
+        assertTrue(note.contains("screen direction"))
+    }
+
+    @Test
+    fun finalScenePaysOffEarlierStoryElements() {
+        val note = StoryPlanner.continuityHandoffFor(3, 4)
+        assertTrue(note.contains("Pay off"))
+        assertTrue(note.contains("consequences"))
+    }
+
+    @Test
+    fun standaloneSceneGetsSelfContainedContinuityGuidance() {
+        assertTrue(StoryPlanner.continuityHandoffFor(0, 1).contains("standalone scene"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeContinuityIndex() {
+        StoryPlanner.continuityHandoffFor(-1, 2)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsIndexOutsideStory() {
+        StoryPlanner.continuityHandoffFor(2, 2)
+    }
+}

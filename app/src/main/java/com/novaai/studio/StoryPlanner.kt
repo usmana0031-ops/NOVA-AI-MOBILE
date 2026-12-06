@@ -88,10 +88,21 @@ internal object StoryPlanner {
                     " Maintain the established character appearance, location geography, props, and visual motif. " +
                     characterContinuity.takeIf { it.isNotBlank() }?.let { "CHARACTER CONTINUITY LOCK: $it " }.orEmpty() +
                     "Scene $sceneNumber of $count.",
-                action = beat.action.replace("$IDEA", idea) +
+                action = beat.action.replace("$IDEA", idea) + " " + continuityHandoffFor(index, count) +
                     if (sceneNumber < count) " The outcome must create a concrete cause for Scene $nextNumber." else " This is the final scene; deliver a satisfying payoff.",
                 dialogue = beat.dialogue
             )
+        }
+    }
+
+    internal fun continuityHandoffFor(sceneIndex: Int, sceneCount: Int): String {
+        require(sceneIndex >= 0) { "Scene index cannot be negative." }
+        require(sceneCount > 0 && sceneIndex < sceneCount) { "Scene index must be inside the story." }
+        return when {
+            sceneCount == 1 -> "CONTINUITY HANDOFF: This standalone scene establishes the character, setting, key prop, and visual motif; resolve its immediate beat within this scene."
+            sceneIndex == 0 -> "CONTINUITY HANDOFF: Establish a continuity ledger: exact location, time of day, weather, character wardrobe and condition, key props, and screen direction. These become the baseline for the next scene."
+            sceneIndex == sceneCount - 1 -> "CONTINUITY HANDOFF: Pay off established props, clues, relationships, and visual motifs. Preserve all accumulated consequences; do not reset injuries, wardrobe, time, or location without showing the change."
+            else -> "CONTINUITY HANDOFF: Begin from the previous scene\u2019s exact ending state. Carry forward location and time, weather, wardrobe, injuries, carried props, character positions, screen direction, and unresolved clues. Change any state only when the action visibly explains it; end with a clear state that the next scene can continue."
         }
     }
 
