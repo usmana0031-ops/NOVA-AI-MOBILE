@@ -11,7 +11,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-internal data class WorkspaceArchiveImport(val projectsJson: String, val charactersJson: String, val mediaCount: Int)
+internal data class WorkspaceArchiveImport(val projectsJson: String, val charactersJson: String, val mediaCount: Int, internal val restoredFilePaths: List<String>)
 
 internal object WorkspaceArchive {
     private const val FORMAT = "NOVA_AI_WORKSPACE_ARCHIVE"
@@ -34,9 +34,9 @@ internal object WorkspaceArchive {
             .put("exportedAt", System.currentTimeMillis()).put("projects", projects)
             .put("characters", characters).put("mediaMap", mediaMap)
         var total = 0L
-        val output = context.contentResolver.openOutputStream(destination, "w")
-            ?: throw IllegalStateException("Could not open backup destination.")
-        ZipOutputStream(output.buffered()).use { zip ->
+        val tempFile = File.createTempFile("nova_workspace_", ".zip", context.cacheDir)
+        try {
+        ZipOutputStream(FileOutputStream(tempFile).buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
             zip.closeEntry()
@@ -59,7 +59,21 @@ internal object WorkspaceArchive {
                 zip.closeEntry()
             }
         }
+        context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+            tempFile.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    output.write(buffer, 0, n)
+                }
+                output.flush()
+            }
+        } ?: throw IllegalStateException("Could not open backup destination.")
         return refs.size
+        } finally {
+            tempFile.delete()
+        }
     }
 
     fun import(context: Context, source: Uri): WorkspaceArchiveImport {
@@ -116,10 +130,20 @@ internal object WorkspaceArchive {
             replaceUris(projects, replacements)
             replaceUris(characters, replacements)
             require(projects.length() > 0 || characters.length() > 0) { "Backup contains no projects or characters." }
-            return WorkspaceArchiveImport(projects.toString(), characters.toString(), count)
+            return WorkspaceArchiveImport(projects.toString(), characters.toString(), count, created.map { it.absolutePath })
         } catch (e: Exception) {
             created.forEach { it.delete() }
             throw e
+        }
+    }
+
+    fun cleanupImportedMedia(context: Context, archive: WorkspaceArchiveImport) {
+        val root = File(context.filesDir, "nova_workspace_media").canonicalFile
+        archive.restoredFilePaths.forEach { path ->
+            runCatching {
+                val file = File(path).canonicalFile
+                if (file.parentFile == root) file.delete()
+            }
         }
     }
 

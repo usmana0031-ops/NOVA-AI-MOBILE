@@ -465,19 +465,27 @@ private fun NovaAiApp() {
         if (uri != null) scope.launch {
             projectNotice = "Restoring workspace archive and media…"
             val result = runCatching { withContext(Dispatchers.IO) { WorkspaceArchive.import(context, uri) } }
-            result.onSuccess { archive ->
-                val importedProjects = readProjects(archive.projectsJson)
-                val importedCharacters = readCharacters(archive.charactersJson)
-                val mergedProjects = WorkspaceBackupMerge.mergeById(importedProjects, projects, SavedProject::id)
-                val mergedCharacters = WorkspaceBackupMerge.mergeById(importedCharacters, characters, CharacterProfile::id)
-                val saved = prefs.edit().putString("projects_json", writeProjects(mergedProjects))
-                    .putString("characters_json", writeCharacters(mergedCharacters)).commit()
-                if (saved) {
-                    projects = mergedProjects
-                    characters = mergedCharacters
-                    projectNotice = "Workspace restored: ${importedProjects.size} project(s), ${importedCharacters.size} character(s), ${archive.mediaCount} media file(s)."
-                } else projectNotice = "Media restored, but project metadata could not be saved. Existing workspace was left unchanged."
-            }.onFailure { projectNotice = "Backup import failed: ${it.message ?: "invalid archive"}" }
+            result.fold(
+                onSuccess = { archive ->
+                    val restoreResult = runCatching {
+                        val importedProjects = readProjects(archive.projectsJson)
+                        val importedCharacters = readCharacters(archive.charactersJson)
+                        val mergedProjects = WorkspaceBackupMerge.mergeById(importedProjects, projects, SavedProject::id)
+                        val mergedCharacters = WorkspaceBackupMerge.mergeById(importedCharacters, characters, CharacterProfile::id)
+                        val saved = prefs.edit().putString("projects_json", writeProjects(mergedProjects))
+                            .putString("characters_json", writeCharacters(mergedCharacters)).commit()
+                        check(saved) { "Project metadata could not be saved; existing workspace was left unchanged." }
+                        projects = mergedProjects
+                        characters = mergedCharacters
+                        "Workspace restored: ${importedProjects.size} project(s), ${importedCharacters.size} character(s), ${archive.mediaCount} media file(s)."
+                    }
+                    projectNotice = restoreResult.getOrElse { error ->
+                        withContext(Dispatchers.IO) { WorkspaceArchive.cleanupImportedMedia(context, archive) }
+                        "Backup restore failed: ${error.message ?: "workspace could not be saved"}"
+                    }
+                },
+                onFailure = { error -> projectNotice = "Backup import failed: ${error.message ?: "invalid archive"}" }
+            )
         }
     }
     val backgroundAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
