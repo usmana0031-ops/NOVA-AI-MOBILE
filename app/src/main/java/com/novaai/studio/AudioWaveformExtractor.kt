@@ -39,9 +39,10 @@ internal object AudioWaveformExtractor {
                 } else 0L
                 require(durationUs > 0L) { "The selected audio file has no readable duration." }
                 extractor.selectTrack(audioTrack)
-                decoder = MediaCodec.createDecoderByType(mime)
-                decoder.configure(format, null, null, 0)
-                decoder.start()
+                val codec = MediaCodec.createDecoderByType(mime)
+                decoder = codec
+                codec.configure(format, null, null, 0)
+                codec.start()
 
                 val peaks = FloatArray(barCount)
                 val outputInfo = MediaCodec.BufferInfo()
@@ -57,13 +58,13 @@ internal object AudioWaveformExtractor {
                 while (!outputEnded && idleLoops < 20_000) {
                     var madeProgress = false
                     if (!inputEnded) {
-                        val inputIndex = decoder.dequeueInputBuffer(10_000)
+                        val inputIndex = codec.dequeueInputBuffer(10_000)
                         if (inputIndex >= 0) {
-                            val inputBuffer = decoder.getInputBuffer(inputIndex)
+                            val inputBuffer = codec.getInputBuffer(inputIndex)
                             requireNotNull(inputBuffer).clear()
                             val size = extractor.readSampleData(inputBuffer, 0)
                             if (size < 0) {
-                                decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputEnded = true
                             } else {
                                 val pts = extractor.sampleTime.coerceAtLeast(0L)
@@ -74,10 +75,10 @@ internal object AudioWaveformExtractor {
                         }
                     }
 
-                    val outputIndex = decoder.dequeueOutputBuffer(outputInfo, 10_000)
+                    val outputIndex = codec.dequeueOutputBuffer(outputInfo, 10_000)
                     when {
                         outputIndex >= 0 -> {
-                            val outputBuffer = decoder.getOutputBuffer(outputIndex)
+                            val outputBuffer = codec.getOutputBuffer(outputIndex)
                             if (outputBuffer != null && outputInfo.size > 0) {
                                 val pcm = outputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
                                 pcm.position(outputInfo.offset)
@@ -104,11 +105,11 @@ internal object AudioWaveformExtractor {
                                 }
                             }
                             outputEnded = outputInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                            decoder.releaseOutputBuffer(outputIndex, false)
+                            codec.releaseOutputBuffer(outputIndex, false)
                             madeProgress = true
                         }
                         outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            val decodedFormat = decoder.outputFormat
+                            val decodedFormat = codec.outputFormat
                             sampleRate = decodedFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                             channels = decodedFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                             pcmEncoding = if (decodedFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
@@ -138,9 +139,11 @@ internal fun downsampleWaveformPeaks(samples: FloatArray, targetBars: Int): Floa
     if (samples.isEmpty()) return FloatArray(targetBars)
     return FloatArray(targetBars) { bar ->
         val start = bar * samples.size / targetBars
-        val end = max(start + 1, (bar + 1) * samples.size / targetBars).coerceAtMost(samples.size)
-        var peak = 0f
-        for (index in start until end) peak = max(peak, abs(samples[index]).coerceIn(0f, 1f))
-        peak
+        val end = (bar + 1) * samples.size / targetBars
+        if (start >= end) 0f else {
+            var peak = 0f
+            for (index in start until end) peak = max(peak, abs(samples[index]).coerceIn(0f, 1f))
+            peak
+        }
     }
 }
