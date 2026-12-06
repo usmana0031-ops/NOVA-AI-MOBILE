@@ -128,7 +128,8 @@ private fun buildProjectExportTimeline(
     titleDurationSeconds: Int,
     musicGain: Float,
     voiceoverGain: Float,
-    audioLayers: List<AudioLayerClip> = emptyList()
+    audioLayers: List<AudioLayerClip> = emptyList(),
+    soundEffects: List<SoundEffectClip> = emptyList()
 ): MultiTrackTimeline {
     if (scenes.isEmpty()) return MultiTrackTimeline()
     val durations = scenes.map(::sceneTimelineDurationMs)
@@ -149,12 +150,18 @@ private fun buildProjectExportTimeline(
         musicGain = musicGain,
         voiceoverGain = voiceoverGain
     )
-    return audioLayers.fold(base) { timeline, clip ->
+    val withAudioLayers = audioLayers.fold(base) { timeline, clip ->
         val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
         val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
         val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((fullDuration - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
         if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
             timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = clip.fadeInMs, fadeOutMs = clip.fadeOutMs))
+    }
+    return soundEffects.fold(withAudioLayers) { timeline, effect ->
+        val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
+        val sourceEnd = minOf(effect.durationMs, (fullDuration - start).coerceAtLeast(0L))
+        if (fullDuration <= start || sourceEnd <= 0L) timeline else
+            timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain))
     }
 }
 
@@ -806,7 +813,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1938,7 +1945,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
                                                             musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds,
-                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
+                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
