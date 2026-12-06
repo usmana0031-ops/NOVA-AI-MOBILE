@@ -71,3 +71,12 @@ The repository workflow runs JVM unit tests, builds the debug APK, and uploads a
 - Cloud AI requests require the user to configure a compatible provider and explicitly enable cloud requests in the app's Owner controls.
 - Provider usage may incur charges according to the provider's pricing; review those terms before enabling cloud generation.
 - Workspace archives contain project metadata and referenced media. Store and share backup ZIP files as private project data.
+
+
+## Owner-approved personal AI actions
+
+NOVA now has a strict local action allowlist and a JSON task-plan validator. Model-proposed tool IDs must resolve to a registered handler; unknown tools, unexpected arguments, malformed plans, oversized values, and out-of-range scene counts are rejected before execution. The first wired action converts an approved story brief into editable Story Studio scenes.
+
+The action flow is: generate a proposal through the configured provider, review the proposed action, grant the local project-edit permission, separately approve the sensitive scene-creation step, authorize it through `AgentTaskEngine`, and then invoke the registered handler. The action registry does not expose shell execution, arbitrary code execution, publishing, deletion, or unrestricted device control.
+
+This is an initial, deliberately narrow agent capability—not a general-purpose autonomous agent. The task planner currently supports Story Studio scene creation only. Provider calls require the user's existing AI setup and paid-usage permission; no provider is called by the local action handler itself.
