@@ -463,13 +463,11 @@ object VideoEditor {
             }
             @Suppress("DEPRECATION")
             val speedAudioProcessor = Effects.createExperimentalSpeedChangingEffect(speedProvider).first
-            val fadeDurations = when (clip.track) {
-                TimelineTrack.MUSIC -> musicFadeInSeconds.coerceIn(0f, 8f) to musicFadeOutSeconds.coerceIn(0f, 8f)
-                TimelineTrack.VOICEOVER -> voiceFadeInSeconds.coerceIn(0f, 5f) to voiceFadeOutSeconds.coerceIn(0f, 5f)
-                TimelineTrack.SOUND_EFFECT -> 0f to 0f
-                TimelineTrack.VIDEO -> error("Video clips cannot be exported as audio.")
-            }
-            val envelope = AudioFadeEnvelope.fromSeconds(clip.durationMs, fadeDurations.first, fadeDurations.second)
+            val envelope = AudioFadeEnvelope(
+                durationMs = clip.durationMs,
+                fadeInMs = clip.fadeInMs.coerceAtMost(clip.durationMs),
+                fadeOutMs = clip.fadeOutMs.coerceAtMost(clip.durationMs)
+            )
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(sourceRange).build()
             ).setRemoveVideo(true)
