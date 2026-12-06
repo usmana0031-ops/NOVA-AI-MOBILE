@@ -285,9 +285,29 @@ object VideoEditor {
         musicFadeInSeconds: Float = 1.2f,
         musicFadeOutSeconds: Float = 2f,
         voiceFadeInSeconds: Float = 0.15f,
-        voiceFadeOutSeconds: Float = 0.35f
+        voiceFadeOutSeconds: Float = 0.35f,
+        editorTimeline: MultiTrackTimeline? = null
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+        val timelineVideoClips = editorTimeline?.clipsOn(TimelineTrack.VIDEO)
+        if (timelineVideoClips != null) {
+            require(timelineVideoClips.size == sceneMedia.size) {
+                "Editor timeline video clips do not match the selected scene media."
+            }
+            require(timelineVideoClips.all { it.track == TimelineTrack.VIDEO }) {
+                "Editor timeline contains an invalid video track."
+            }
+        }
+        val effectiveSceneStarts = timelineVideoClips?.map { it.sourceStartMs } ?: sceneClipStartMs
+        val effectiveSceneEnds = timelineVideoClips?.map { it.sourceEndMs } ?: sceneClipEndMs
+        val effectiveMusicGain = editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.singleOrNull()?.gain ?: musicVolume
+        val effectiveVoiceGain = editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.singleOrNull()?.gain ?: voiceoverVolume
+        require(editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.size ?: 0 <= 1) {
+            "The current scene-reel exporter supports one music layer."
+        }
+        require(editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.size ?: 0 <= 1) {
+            "The current scene-reel exporter supports one voice-over layer."
+        }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
 
         // Preflight selected sources before creating temporary assets or starting Transformer.
@@ -363,10 +383,10 @@ object VideoEditor {
                     retriever.release()
                 }
             }
-            val clipStartMs = if (isImage) 0L else sceneClipStartMs.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
+            val clipStartMs = if (isImage) 0L else effectiveSceneStarts.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
             val requestedClipEndMs = Math.addExact(clipStartMs, requestedDurationMs)
             val configuredClipEndMs = if (isImage) requestedClipEndMs
-                else sceneClipEndMs.getOrNull(index) ?: requestedClipEndMs
+                else effectiveSceneEnds.getOrNull(index) ?: requestedClipEndMs
             val absoluteClipEndMs = if (isImage) requestedClipEndMs
                 else minOf(configuredClipEndMs, requestedClipEndMs, sourceDurationMs ?: configuredClipEndMs)
             require(absoluteClipEndMs > clipStartMs) {
@@ -428,7 +448,7 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(effectiveMusicGain.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
@@ -438,7 +458,7 @@ object VideoEditor {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(effectiveVoiceGain.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
