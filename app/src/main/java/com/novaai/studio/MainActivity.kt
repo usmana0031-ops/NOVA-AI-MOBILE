@@ -1138,6 +1138,14 @@ private fun NovaAiApp() {
                                     endingTitleDurationMs = if (endingTitle.isNotBlank()) titleMs else 0L
                                 )
                             }.getOrDefault(0L)
+                            val sceneSlots = if (previewScenes.isEmpty()) emptyList() else runCatching {
+                                val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
+                                SceneTimeline.buildSceneSlots(
+                                    sceneDurationsMs = previewScenes.map { it.durationSeconds.coerceIn(2, 20) * 1_000L },
+                                    transitions = previewScenes.map { it.transitionAfter },
+                                    openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L
+                                )
+                            }.getOrDefault(emptyList())
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
@@ -1160,6 +1168,54 @@ private fun NovaAiApp() {
                                      )
                                      Text("Estimate uses each assigned scene's selected duration plus title cards and black-pause transitions. Video clips shorter than the selected duration can make the final export shorter.",
                                          color = muted, fontSize = 11.sp)
+                                     if (sceneSlots.isNotEmpty()) {
+                                         Divider(color = Color(0xFF344158))
+                                         Text("SCENE TIMELINE • ABSOLUTE POSITIONS", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                         if (openingTitle.isNotBlank()) {
+                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                 Text("Opening title", color = Color.White, fontSize = 12.sp)
+                                                 Text("00:00 – ${SceneTimeline.formatDuration(sceneSlots.first().startMs)}", color = muted, fontSize = 11.sp)
+                                             }
+                                         }
+                                         sceneSlots.forEach { slot ->
+                                             val scene = previewScenes.getOrNull(slot.sceneIndex)
+                                             if (scene != null) {
+                                                 Card(
+                                                     colors = CardDefaults.cardColors(containerColor = Color(0xFF202F49)),
+                                                     shape = RoundedCornerShape(10.dp)
+                                                 ) {
+                                                     Row(
+                                                         Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
+                                                         horizontalArrangement = Arrangement.SpaceBetween,
+                                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                                     ) {
+                                                         Column(Modifier.weight(1f)) {
+                                                             Text("SCENE ${slot.sceneIndex + 1}", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                             Text(scene.title.ifBlank { "Untitled scene" }, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                                                         }
+                                                         Text(
+                                                             "${SceneTimeline.formatDuration(slot.startMs)} – ${SceneTimeline.formatDuration(slot.endMs)}",
+                                                             color = Color(0xFF86EFAC),
+                                                             fontSize = 11.sp,
+                                                             fontWeight = FontWeight.SemiBold
+                                                         )
+                                                     }
+                                                 }
+                                                 val transitionMs = SceneTimeline.transitionPauseDurationMs(scene.transitionAfter)
+                                                 if (slot.sceneIndex < sceneSlots.lastIndex && transitionMs > 0L) {
+                                                     Text(
+                                                         "↳ ${scene.transitionAfter} • ${SceneTimeline.formatDuration(transitionMs)}",
+                                                         color = Color(0xFFFFD166),
+                                                         fontSize = 10.sp,
+                                                         modifier = Modifier.padding(start = 10.dp)
+                                                     )
+                                                 }
+                                             }
+                                         }
+                                         if (endingTitle.isNotBlank()) {
+                                             Text("Closing title • final ${SceneTimeline.formatDuration((titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L)}", color = muted, fontSize = 11.sp)
+                                         }
+                                     }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
