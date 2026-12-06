@@ -17,6 +17,14 @@ class AiEndpointTest {
     @Test fun preservesImageEndpointFromVersionedBase() {
         assertEquals("https://example.com/v1/images/generations", AiEndpoint.imageGenerations("https://example.com/v1/images/generations").toString())
     }
+
+    @Test fun derivesImageEditsEndpointFromVersionedBase() {
+        assertEquals("https://example.com/v1/images/edits", AiEndpoint.imageEdits("https://example.com/v1").toString())
+    }
+    @Test fun switchesBetweenImageGenerationAndEditEndpoints() {
+        assertEquals("https://example.com/v1/images/edits", AiEndpoint.imageEdits("https://example.com/v1/images/generations").toString())
+        assertEquals("https://example.com/v1/images/generations", AiEndpoint.imageGenerations("https://example.com/v1/images/edits").toString())
+    }
     @Test fun derivesModelsEndpointFromVersionedBase() {
         assertEquals("https://example.com/v1/models", AiEndpoint.models("https://example.com/v1").toString())
     }
