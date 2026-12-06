@@ -44,9 +44,11 @@ Requirements: Android Studio or command-line Android SDK, JDK 17, and Android SD
 ```bash
 git clone https://github.com/usmana0031-ops/NOVA-AI-MOBILE.git
 cd NOVA-AI-MOBILE
-./gradlew testDebugUnitTest
-./gradlew assembleDebug
+gradle --no-daemon :app:testDebugUnitTest
+gradle --no-daemon :app:assembleDebug
 ```
+
+This repository does not currently track the Gradle Wrapper (`gradlew`, `gradlew.bat`, or `gradle/wrapper/gradle-wrapper.jar`). Install Gradle 8.9 locally before running these commands. GitHub Actions installs Gradle 8.9 through `gradle/actions/setup-gradle`.
 
 The debug APK is generated at:
 
