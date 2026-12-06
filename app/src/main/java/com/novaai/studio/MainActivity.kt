@@ -108,7 +108,7 @@ private fun checkAssistantBundle(response: String): BundleCheck {
 private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     val report = mutableListOf<String>()
     if (files.isEmpty()) return listOf("ERROR • No project files loaded. Open a multi-file Android project in NOVA Code Lab first.")
-    val paths = files.keys.map { it.replace('\\\\', '/') }
+    val paths = files.keys.map { it.replace('\\', '/') }
     fun fileEnding(vararg names: String): String? = files.entries.firstOrNull { (path, _) -> names.any { path.equals(it, true) } }?.value
     val settings = fileEnding("settings.gradle", "settings.gradle.kts")
     val rootBuild = fileEnding("build.gradle", "build.gradle.kts")
