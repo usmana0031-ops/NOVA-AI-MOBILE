@@ -82,6 +82,66 @@ object AiClient {
         } finally { connection.disconnect() }
     }
 
+
+    /** Requests a strict JSON action proposal. The caller must still validate it against the local registry. */
+    fun proposeStorySceneTask(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        storyBrief: String,
+        sceneCount: Int,
+        heroName: String,
+        heroDescription: String
+    ): String {
+        require(storyBrief.isNotBlank()) { "A story brief is required." }
+        require(storyBrief.length <= 24_000) { "Story brief is too long for task planning." }
+        require(sceneCount in 1..60) { "Scene count must be between 1 and 60." }
+        val endpoint = AiEndpoint.chatCompletions(baseUrl).toString()
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            doOutput = true
+            instanceFollowRedirects = false
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            val system = """
+                You are NOVA's task planner. Return ONLY one valid JSON object, no markdown.
+                This app currently exposes exactly one executable tool:
+                story_to_scenes — create editable local Story Studio scenes.
+                Never invent tools, shell commands, network actions, publishing, file deletion,
+                purchases, or external app actions. If the supplied story is suitable for Story
+                Studio, return version=1 and exactly one step with id="create_scenes",
+                title, tool_id="story_to_scenes", and arguments containing story, scene_count,
+                hero_name, hero_description as strings. scene_count must be $sceneCount.
+                Keep story within the supplied brief; do not add unrelated actions.
+                Required shape: {"version":1,"steps":[{"id":"create_scenes","title":"...","tool_id":"story_to_scenes","arguments":{"story":"...","scene_count":"$sceneCount","hero_name":"...","hero_description":"..."}}]}
+            """.trimIndent()
+            val body = JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.1)
+                put("messages", org.json.JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", system))
+                    put(JSONObject().put("role", "user").put("content",
+                        "Prepare the single Story Studio action for this story brief.\n\nSTORY:\n$storyBrief\n\nHERO NAME:\n$heroName\nHERO DESCRIPTION:\n$heroDescription"))
+                })
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?: throw IllegalStateException("AI provider returned an empty response ($status).")
+            val response = stream.bufferedReader().use { readBoundedText(it, if (status in 200..299) 256 * 1024 else 64 * 1024) }
+            if (status !in 200..299) throw IllegalStateException("Task planner failed ($status): $response")
+            return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Task planner returned an empty proposal.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun discoverModel(baseUrl: String, apiKey: String, autoSelect: Boolean): String {
         val endpoint = AiEndpoint.models(baseUrl).toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
