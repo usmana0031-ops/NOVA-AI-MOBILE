@@ -193,13 +193,13 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
             }
 
         val componentDetails = componentBlocks.mapNotNull { block ->
-            val opening = Regex("""(?is)^<(activity|activity-alias|service|receiver|provider)\\b([^>]*)""").find(block)
+            val opening = Regex("""(?is)^<(activity|activity-alias|service|receiver|provider)\b([^>]*)""").find(block)
                 ?: return@mapNotNull null
             val type = opening.groupValues[1].lowercase(Locale.ROOT)
             val attributes = opening.groupValues[2]
-            val name = Regex("""android:name\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            val name = Regex("""android:name\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                 .find(attributes)?.groupValues?.get(1)
-            val exported = Regex("""android:exported\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            val exported = Regex("""android:exported\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                 .find(attributes)?.groupValues?.get(1)
             Triple(type, name, exported)
         }
@@ -220,7 +220,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
                 Regex("""android.intent.category.LAUNCHER""", RegexOption.IGNORE_CASE).containsMatchIn(block)
         }
         val launcherNotExported = launcherComponents.filter { block ->
-            val value = Regex("""android:exported\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            val value = Regex("""android:exported\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                 .find(block)?.groupValues?.get(1)
             !value.equals("true", true)
         }
@@ -229,7 +229,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         } else if (launcherComponents.isNotEmpty()) {
             report += "PASS • Launcher component is explicitly exported."
         }
-        val declaredPermissions = Regex("""<uses-permission(?:-sdk-\\d+)?\\b[^>]*android:name\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        val declaredPermissions = Regex("""<uses-permission(?:-sdk-\d+)?\b[^>]*android:name\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
             .findAll(manifest).map { it.groupValues[1] }.toList()
         val duplicatePermissions = declaredPermissions.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
         if (duplicatePermissions.isNotEmpty()) {
