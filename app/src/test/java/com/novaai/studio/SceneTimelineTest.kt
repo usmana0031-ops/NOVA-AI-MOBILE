@@ -147,3 +147,33 @@ class CharacterContinuityTest {
         assertTrue(result.contains("short dark hair"))
     }
 }
+
+
+class CinematicShotDirectionTest {
+    @Test
+    fun rotatesThroughSixDistinctShotTypes() {
+        val shots = (0 until 6).map { StoryPlanner.shotDirectionFor(it) }
+        assertEquals(6, shots.distinct().size)
+        assertTrue(shots[0].contains("wide establishing"))
+        assertTrue(shots[2].contains("facial close-up"))
+        assertTrue(shots[3].contains("over-the-shoulder"))
+        assertTrue(shots[4].contains("tracking shot"))
+    }
+
+    @Test
+    fun shotPatternRepeatsAfterSixScenes() {
+        assertEquals(StoryPlanner.shotDirectionFor(0), StoryPlanner.shotDirectionFor(6))
+        assertEquals(StoryPlanner.shotDirectionFor(2), StoryPlanner.shotDirectionFor(8))
+    }
+
+    @Test
+    fun everyGeneratedSceneIncludesShotDesign() {
+        val scenes = StoryPlanner.create("A mysterious signal", 18)
+        assertTrue(scenes.all { it.visual.contains("SHOT DESIGN:") })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeShotIndex() {
+        StoryPlanner.shotDirectionFor(-1)
+    }
+}
