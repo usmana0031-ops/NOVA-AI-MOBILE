@@ -348,6 +348,23 @@ private fun NovaAiApp() {
     val scope = rememberCoroutineScope()
 
     var projectImportBusy by remember { mutableStateOf(false) }
+    var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var startSeconds by rememberSaveable { mutableStateOf("0") }
+    var endSeconds by rememberSaveable { mutableStateOf("15") }
+    var imageDurationText by rememberSaveable { mutableStateOf("5") }
+    var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
+    var videoBusy by remember { mutableStateOf(false) }
+    var sceneReelBusy by remember { mutableStateOf(false) }
+    var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
+    var assistantPrompt by rememberSaveable { mutableStateOf("") }
+    var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
+    var assistantResult by rememberSaveable { mutableStateOf("") }
+    var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
+    var assistantBusy by remember { mutableStateOf(false) }
+    var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
+    var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
+    var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
     val projectZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             projectImportBusy = true
@@ -369,23 +386,6 @@ private fun NovaAiApp() {
             }
         }
     }
-    var videoUri by remember { mutableStateOf<Uri?>(null) }
-    var startSeconds by rememberSaveable { mutableStateOf("0") }
-    var endSeconds by rememberSaveable { mutableStateOf("15") }
-    var imageDurationText by rememberSaveable { mutableStateOf("5") }
-    var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
-    var videoBusy by remember { mutableStateOf(false) }
-    var sceneReelBusy by remember { mutableStateOf(false) }
-    var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
-    var assistantPrompt by rememberSaveable { mutableStateOf("") }
-    var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
-    var assistantResult by rememberSaveable { mutableStateOf("") }
-    var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
-    var assistantBusy by remember { mutableStateOf(false) }
-    var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
-    var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
-    var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
     val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         videoUri = uri
         videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
