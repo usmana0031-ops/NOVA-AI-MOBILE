@@ -437,6 +437,11 @@ private fun NovaAiApp() {
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
     var characterImageUri by rememberSaveable { mutableStateOf(prefs.getString("character_image_uri", "") ?: "") }
+    var imageModel by rememberSaveable { mutableStateOf(prefs.getString("image_model", "gpt-image-1") ?: "gpt-image-1") }
+    var imagePrompt by rememberSaveable { mutableStateOf("") }
+    var imageStatus by rememberSaveable { mutableStateOf("Ready. Image generation may incur provider charges.") }
+    var imageBusy by remember { mutableStateOf(false) }
+    var confirmImageGeneration by remember { mutableStateOf(false) }
     var characters by remember { mutableStateOf(readCharacters(prefs.getString("characters_json", "[]"))) }
     var selectedCharacterName by rememberSaveable { mutableStateOf(prefs.getString("selected_character_name", "") ?: "") }
     var characterMenuOpen by remember { mutableStateOf(false) }
@@ -1616,6 +1621,13 @@ private fun NovaAiApp() {
                                     OutlinedTextField(value = heroDescription, onValueChange = { heroDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Appearance and personality") }, minLines = 3)
                                     OutlinedButton(onClick = { characterImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (characterImageUri.isBlank()) "Add character reference image" else "Change character reference image") }
                                     Text(if (characterImageUri.isBlank()) "No visual reference selected" else "Visual reference saved on this phone.", color = cyan, fontSize = 12.sp)
+                                    OutlinedTextField(value = imageModel, onValueChange = { imageModel = it; prefs.edit().putString("image_model", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Image model (provider-supported)") }, singleLine = true)
+                                    OutlinedTextField(value = imagePrompt, onValueChange = { imagePrompt = it.take(12000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Generate character reference image") }, placeholder = { Text("Describe pose, outfit, lighting and background…") }, minLines = 3)
+                                    Text("Uses your configured HTTPS provider and saved API key. The provider may charge for image generation. Your approval is required every time.", color = muted, fontSize = 12.sp)
+                                    Button(onClick = { confirmImageGeneration = true }, enabled = !imageBusy && imagePrompt.isNotBlank() && heroName.isNotBlank() && apiKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (imageBusy) "Generating image…" else "Generate image (approval required)")
+                                    }
+                                    Text(imageStatus, color = cyan, fontSize = 12.sp)
                                     Button(onClick = {
                                         if (heroName.isNotBlank() && heroDescription.isNotBlank()) {
                                             val profile = CharacterProfile(System.currentTimeMillis(), heroName.trim(), heroDescription.trim(), characterImageUri.takeIf { it.isNotBlank() })
@@ -1655,6 +1667,58 @@ private fun NovaAiApp() {
                             }
                         }
                         item { Text("Reference images are stored with character profiles. Sending them to an image/video generation model will be added when a compatible visual provider is integrated.", color = muted, fontSize = 12.sp) }
+                    }
+                    if (confirmImageGeneration) {
+                        AlertDialog(
+                            onDismissRequest = { if (!imageBusy) confirmImageGeneration = false },
+                            title = { Text("Approve image generation?") },
+                            text = { Text("This sends your prompt and configured character details to the selected provider using your API key. The provider may charge your account. Continue only if you approve this request.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmImageGeneration = false
+                                    imageBusy = true
+                                    imageStatus = "Sending approved request to image provider…"
+                                    val requestPrompt = buildString {
+                                        append("Create a high-quality character reference image for ")
+                                        append(heroName.trim()).append(". ")
+                                        append(heroDescription.trim()).append(". ")
+                                        append(imagePrompt.trim())
+                                        if (characterImageUri.isNotBlank()) append(" Use the selected character reference as guidance where supported by the provider; do not invent reference-image input if unavailable.")
+                                    }
+                                    scope.launch {
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                AiMediaClient.generateImage(endpoint, imageModel.trim(), apiKey, requestPrompt)
+                                            }
+                                        }
+                                        result.onSuccess { bytes ->
+                                            val saved = withContext(Dispatchers.IO) {
+                                                val values = ContentValues().apply {
+                                                    put(MediaStore.Images.Media.DISPLAY_NAME, "NOVA_AI_${System.currentTimeMillis()}.png")
+                                                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                                    if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NOVA AI")
+                                                }
+                                                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                                    ?: throw IllegalStateException("Could not create a Gallery image entry.")
+                                                try {
+                                                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                                        ?: throw IllegalStateException("Could not open Gallery image output.")
+                                                    uri
+                                                } catch (e: Exception) {
+                                                    context.contentResolver.delete(uri, null, null)
+                                                    throw e
+                                                }
+                                            }
+                                            characterImageUri = saved.toString()
+                                            prefs.edit().putString("character_image_uri", characterImageUri).apply()
+                                            imageStatus = "Image generated and saved to Gallery. Review it, then save the character profile."
+                                        }.onFailure { imageStatus = it.message ?: "Image generation failed. Check provider compatibility and connection." }
+                                        imageBusy = false
+                                    }
+                                }, enabled = !imageBusy) { Text("Approve and generate") }
+                            },
+                            dismissButton = { TextButton(onClick = { confirmImageGeneration = false }) { Text("Cancel") } }
+                        )
                     }
                     "Voice" -> {
                         item {
