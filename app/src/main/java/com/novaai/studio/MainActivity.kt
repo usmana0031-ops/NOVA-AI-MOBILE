@@ -409,6 +409,23 @@ private fun NovaAiApp() {
     var prompt by rememberSaveable { mutableStateOf(prefs.getString("last_prompt", "") ?: "") }
     var selected by rememberSaveable { mutableStateOf("Story Studio") }
     var plan by remember { mutableStateOf<List<ScenePlan>>(emptyList()) }
+    var editHistory by remember { mutableStateOf(EditHistory<List<ScenePlan>>()) }
+    fun applySceneEdit(updated: List<ScenePlan>) {
+        if (updated != plan) {
+            editHistory = editHistory.record(plan)
+            plan = updated
+        }
+    }
+    fun undoSceneEdit() {
+        val result = editHistory.undo(plan) ?: return
+        plan = result.first
+        editHistory = result.second
+    }
+    fun redoSceneEdit() {
+        val result = editHistory.redo(plan) ?: return
+        plan = result.first
+        editHistory = result.second
+    }
     var projects by remember { mutableStateOf(readProjects(prefs.getString("projects_json", "[]"))) }
     var activeProjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     var projectNotice by rememberSaveable { mutableStateOf("") }
@@ -920,6 +937,7 @@ private fun NovaAiApp() {
                                     Button(onClick = {
                                         val character = characters.firstOrNull { it.name == selectedCharacterName }
                                         plan = createLocalPlan(prompt, (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100), character?.name.orEmpty(), character?.description.orEmpty())
+                                    editHistory = EditHistory()
                                         aiResult = ""
                                     }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text("Build ${(sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)}-scene offline plan")
@@ -1020,6 +1038,7 @@ private fun NovaAiApp() {
                                                 activeProjectId = saved.id
                                                 prompt = saved.prompt
                                                 plan = saved.scenes
+                                            editHistory = EditHistory()
                                                 aiResult = saved.aiText
                                                 selectedMedia = saved.selectedMedia.mapNotNull { raw -> runCatching { Uri.parse(raw) }.getOrNull() }
                                                 backgroundAudioUri = saved.backgroundAudioUri?.let(Uri::parse)
@@ -1045,6 +1064,11 @@ private fun NovaAiApp() {
                             item {
                                 Text("YOUR OFFLINE STORY PLAN", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("TIMELINE • ${plan.size} scenes • ${plan.filter { !it.mediaUri.isNullOrBlank() }.sumOf { it.durationSeconds }} sec minimum still-image time", color = Color(0xFF86EFAC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { undoSceneEdit() }, enabled = editHistory.undo.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("↶ Undo") }
+                                    OutlinedButton(onClick = { redoSceneEdit() }, enabled = editHistory.redo.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("↷ Redo") }
+                                    Text("History: ${editHistory.undo.size}/50", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
+                                }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     plan.forEachIndexed { index, item ->
                                         Surface(color = if (item.mediaUri.isNullOrBlank()) Color(0xFF273247) else Color(0xFF155E75), shape = RoundedCornerShape(7.dp)) {
@@ -1060,13 +1084,13 @@ private fun NovaAiApp() {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text(scene.title, color = cyan, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                             Row {
-                                                TextButton(onClick = { if (sceneIndex > 0) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex - 1, item); plan = reordered } }, enabled = sceneIndex > 0) { Text("↑", color = cyan) }
-                                                TextButton(onClick = { if (sceneIndex < plan.lastIndex) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex + 1, item); plan = reordered } }, enabled = sceneIndex < plan.lastIndex) { Text("↓", color = cyan) }
+                                                TextButton(onClick = { if (sceneIndex > 0) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex - 1, item); applySceneEdit(reordered) } }, enabled = sceneIndex > 0) { Text("↑", color = cyan) }
+                                                TextButton(onClick = { if (sceneIndex < plan.lastIndex) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex + 1, item); applySceneEdit(reordered) } }, enabled = sceneIndex < plan.lastIndex) { Text("↓", color = cyan) }
                                             }
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             Text("SCENE LENGTH", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            OutlinedTextField(value = scene.durationSeconds.toString(), onValueChange = { value -> val seconds = value.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(2, 20); if (seconds != null) plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(durationSeconds = seconds) else item } }, modifier = Modifier.width(105.dp), label = { Text("Seconds (2–20)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                            OutlinedTextField(value = scene.durationSeconds.toString(), onValueChange = { value -> val seconds = value.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(2, 20); if (seconds != null) applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(durationSeconds = seconds) else item }) }, modifier = Modifier.width(105.dp), label = { Text("Seconds (2–20)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         }
                                         var transitionMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
                                         Text("TRANSITION AFTER THIS SCENE", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -1077,7 +1101,7 @@ private fun NovaAiApp() {
                                             DropdownMenu(expanded = transitionMenuOpen, onDismissRequest = { transitionMenuOpen = false }) {
                                                 listOf("Cut", "Black pause 0.4s", "Black pause 0.8s").forEach { transition ->
                                                     DropdownMenuItem(text = { Text(transition) }, onClick = {
-                                                        plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(transitionAfter = transition) else item }
+                                                        applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(transitionAfter = transition) else item })
                                                         transitionMenuOpen = false
                                                     })
                                                 }
@@ -1085,11 +1109,11 @@ private fun NovaAiApp() {
                                         }
                                         Text("Black pause inserts a short black frame between scenes; Cut joins clips directly.", color = muted, fontSize = 10.sp)
                                         Text("VISUAL DIRECTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        OutlinedTextField(value = scene.visual, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        OutlinedTextField(value = scene.visual, onValueChange = { edited -> applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item }) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("ACTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        OutlinedTextField(value = scene.action, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(action = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        OutlinedTextField(value = scene.action, onValueChange = { edited -> applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(action = edited) else item }) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("DIALOGUE / NARRATION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        OutlinedTextField(value = scene.dialogue, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(dialogue = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        OutlinedTextField(value = scene.dialogue, onValueChange = { edited -> applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(dialogue = edited) else item }) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         var assetMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
                                         val assignedAsset = selectedMedia.firstOrNull { it.toString() == scene.mediaUri }
                                         Text("SCENE MEDIA", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -1099,12 +1123,12 @@ private fun NovaAiApp() {
                                             }
                                             DropdownMenu(expanded = assetMenuOpen, onDismissRequest = { assetMenuOpen = false }) {
                                                 DropdownMenuItem(text = { Text("No media assigned") }, onClick = {
-                                                    plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = null) else item }
+                                                    applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = null) else item })
                                                     assetMenuOpen = false
                                                 })
                                                 selectedMedia.forEachIndexed { assetIndex, asset ->
                                                     DropdownMenuItem(text = { Text("Asset ${assetIndex + 1} • ${asset.lastPathSegment?.takeLast(24) ?: "Media"}") }, onClick = {
-                                                        plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = asset.toString()) else item }
+                                                        applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(mediaUri = asset.toString()) else item })
                                                         assetMenuOpen = false
                                                     })
                                                 }
@@ -1201,7 +1225,7 @@ private fun NovaAiApp() {
                                                      OutlinedButton(
                                                          onClick = {
                                                              val target = previousScene?.let(plan::indexOf) ?: -1
-                                                             if (sourceIndex >= 0 && target >= 0) plan = SceneOrder.move(plan, sourceIndex, target)
+                                                             if (sourceIndex >= 0 && target >= 0) applySceneEdit(SceneOrder.move(plan, sourceIndex, target))
                                                          },
                                                          enabled = sourceIndex >= 0 && previousScene != null,
                                                          modifier = Modifier.weight(1f)
@@ -1209,7 +1233,7 @@ private fun NovaAiApp() {
                                                      OutlinedButton(
                                                          onClick = {
                                                              val target = nextScene?.let(plan::indexOf) ?: -1
-                                                             if (sourceIndex >= 0 && target >= 0) plan = SceneOrder.move(plan, sourceIndex, target)
+                                                             if (sourceIndex >= 0 && target >= 0) applySceneEdit(SceneOrder.move(plan, sourceIndex, target))
                                                          },
                                                          enabled = sourceIndex >= 0 && nextScene != null,
                                                          modifier = Modifier.weight(1f)
@@ -1219,7 +1243,7 @@ private fun NovaAiApp() {
                                                               if (sourceIndex in plan.indices && plan.size < 100) {
                                                                   val original = plan[sourceIndex]
                                                                   val duplicate = original.copy(title = (original.title.ifBlank { "Untitled scene" } + " (Copy)").take(120))
-                                                                  plan = SceneOrder.insertAfter(plan, sourceIndex, duplicate, 100)
+                                                                  applySceneEdit(SceneOrder.insertAfter(plan, sourceIndex, duplicate, 100))
                                                               }
                                                           },
                                                           enabled = sourceIndex >= 0 && plan.size < 100,
