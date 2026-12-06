@@ -161,6 +161,9 @@ internal object AgentTaskEngine {
 
     fun pause(plan: AgentTaskPlan): AgentPolicyResult {
         if (plan.status != AgentPlanStatus.RUNNING) return AgentPolicyResult.Blocked("Only a running plan can be paused.")
+        if (plan.steps.any { it.status == AgentStepStatus.RUNNING }) {
+            return AgentPolicyResult.Blocked("Wait for the current tool to finish before pausing the plan.")
+        }
         return AgentPolicyResult.Allowed(plan.copy(status = AgentPlanStatus.PAUSED, audit = plan.audit + AgentAuditEntry(null, "PLAN_PAUSED", "Execution paused by owner.")))
     }
 
