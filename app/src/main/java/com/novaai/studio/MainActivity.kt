@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -196,6 +197,10 @@ private fun NovaAiApp() {
     var videoBusy by remember { mutableStateOf(false) }
     var sceneReelBusy by remember { mutableStateOf(false) }
     var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
+    var assistantPrompt by rememberSaveable { mutableStateOf("") }
+    var assistantResult by rememberSaveable { mutableStateOf("") }
+    var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
+    var assistantBusy by remember { mutableStateOf(false) }
     val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         videoUri = uri
         videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
@@ -263,6 +268,15 @@ private fun NovaAiApp() {
             tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
             if (tts.synthesizeToFile(exportText, android.os.Bundle(), outputFile, utteranceId) == TextToSpeech.ERROR) { outputFile.delete(); voiceStatus = "Audio rendering could not start." }
         } else voiceStatus = "Enter dialogue or generate a story, then select an installed voice."
+    }
+    val assistantExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { outputUri ->
+        if (outputUri != null && assistantResult.isNotBlank()) {
+            try {
+                context.contentResolver.openOutputStream(outputUri)?.use { it.write(assistantResult.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Could not open the selected file destination.")
+                assistantStatus = "Assistant output saved to your selected file."
+            } catch (e: Exception) { assistantStatus = e.message ?: "Could not save assistant output." }
+        }
     }
     val subtitleExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { outputUri ->
         if (outputUri != null) {
@@ -362,7 +376,7 @@ private fun NovaAiApp() {
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        listOf("Story Studio", "Video Editor", "Characters", "Voice", "AI Setup", "Owner").forEach { tab ->
+                        listOf("Story Studio", "Video Editor", "Characters", "Voice", "Personal AI", "AI Setup", "Owner").forEach { tab ->
                             FilterChip(
                                 selected = selected == tab,
                                 onClick = { selected = tab },
@@ -516,7 +530,7 @@ private fun NovaAiApp() {
                                             }
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                            Text("CLIP LENGTH", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("SCENE LENGTH", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             OutlinedTextField(value = scene.durationSeconds.toString(), onValueChange = { value -> val seconds = value.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(2, 20); if (seconds != null) plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(durationSeconds = seconds) else item } }, modifier = Modifier.width(105.dp), label = { Text("Seconds (2–20)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         }
                                         var transitionMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
@@ -577,7 +591,7 @@ private fun NovaAiApp() {
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Create a single MP4 with optional opening/closing title cards, ordered scene media, background music and a separate voice-over track. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
-                                    OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Image clip duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Default image duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     OutlinedTextField(value = openingTitle, onValueChange = { value -> openingTitle = value.take(60); prefs.edit().putString("opening_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = endingTitle, onValueChange = { value -> endingTitle = value.take(60); prefs.edit().putString("ending_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = titleDurationText, onValueChange = { titleDurationText = it.filter(Char::isDigit).take(1) }, modifier = Modifier.fillMaxWidth(), label = { Text("Title card duration (2–8 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -603,6 +617,43 @@ private fun NovaAiApp() {
                                     }
                                     Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && (endSeconds.toLongOrNull() ?: 0L) > (startSeconds.toLongOrNull() ?: 0L) && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
                                     Text(videoStatus, color = if (videoStatus.contains("completed")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    "Personal AI" -> {
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                                    Text("NOVA PERSONAL AI ASSISTANT", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Your owner-controlled AI workspace", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Text("Ask for help, software designs, complete source-code drafts, debugging guidance, scripts or project plans. This version can generate and save text/code files; it does not yet execute arbitrary programs or control other apps.", color = muted, fontSize = 12.sp)
+                                    OutlinedTextField(value = assistantPrompt, onValueChange = { assistantPrompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("What should NOVA do?") }, placeholder = { Text("Example: Write a complete Kotlin utility app and explain how to build it…") }, minLines = 4)
+                                    Button(onClick = {
+                                        assistantBusy = true
+                                        assistantStatus = "NOVA is preparing your response…"
+                                        assistantResult = ""
+                                        scope.launch {
+                                            try {
+                                                assistantResult = withContext(Dispatchers.IO) {
+                                                    AiClient.assistantReply(endpoint, model, apiKey, assistantPrompt)
+                                                }
+                                                assistantStatus = "Response ready. Review it before using or running any code."
+                                            } catch (e: Exception) {
+                                                assistantStatus = e.message ?: "Assistant request failed. Check provider settings."
+                                            } finally { assistantBusy = false }
+                                        }
+                                    }, enabled = assistantPrompt.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank() && allowPaid && !assistantBusy, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (assistantBusy) "NOVA is thinking…" else "Ask NOVA")
+                                    }
+                                    Text(assistantStatus, color = if (assistantResult.isNotBlank()) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    if (assistantResult.isNotBlank()) {
+                                        Divider(color = Color(0xFF344158))
+                                        Text("NOVA RESPONSE", color = cyan, fontWeight = FontWeight.Bold)
+                                        SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
+                                        OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
+                                    }
+                                    Text("Safety: cloud requests use your configured provider and may cost money. The existing owner approval switch must be ON. NOVA will not silently install software, spend money or run external actions.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                 }
                             }
                         }
