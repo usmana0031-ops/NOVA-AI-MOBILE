@@ -80,7 +80,7 @@ The project is complete only when:
 
 - True drag-and-drop multi-track clip editing and clip-level split/keyframe/speed controls.
 - Audio waveform and fade automation.
-- Aspect-ratio presets and live crop preview.
+- Live crop preview; aspect-ratio presets are now implemented for trim exports.
 - Integrated AI image/video generation providers are not yet complete; verify any partial UI/API code before describing these capabilities as shipped.
 - Remote build execution and arbitrary code execution are not implemented.
 - Target-device playback/export and signed release validation remain outstanding.
