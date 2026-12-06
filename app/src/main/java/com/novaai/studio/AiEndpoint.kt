@@ -22,8 +22,17 @@ internal object AiEndpoint {
             "Provider URL must contain a valid host and must not include credentials, query parameters or fragments."
         }
         require(uri.port == -1 || uri.port in 1..65535) { "Provider URL port is invalid." }
-        val path = (uri.rawPath ?: "").trimEnd('/')
-        require(path.split('/').none { it == "." || it == ".." }) { "Provider URL path traversal is not allowed." }
+
+        // Inspect the decoded path as well as the raw URI so encoded traversal
+        // segments (for example %2e%2e or encoded slashes) cannot bypass checks.
+        val path = (uri.path ?: "").trimEnd('/')
+        require(!path.contains('\\') && path.none { it.code < 0x20 }) {
+            "Provider URL path contains unsupported characters."
+        }
+        require(path.split('/').none { it == "." || it == ".." }) {
+            "Provider URL path traversal is not allowed."
+        }
+
         val endpointPath = when {
             path.endsWith("/chat/completions") && suffix == "chat/completions" -> path
             path.endsWith("/models") && suffix == "models" -> path
