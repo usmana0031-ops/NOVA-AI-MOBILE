@@ -79,4 +79,20 @@ class AgentTaskEngineTest {
         assertTrue(current.audit.any { it.event == "STEP_STARTED" })
         assertTrue(current.audit.any { it.event == "STEP_SUCCEEDED" })
     }
+    @Test fun pausedPlanCannotAuthorizeAnotherStepUntilResumed() {
+        var current = (AgentTaskEngine.authorizeNextStep(approvedPlan()) as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.pause(current) as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Blocked)
+        current = (AgentTaskEngine.resume(current) as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Allowed)
+    }
+
+    @Test fun ownerCanRevokePermissionAndBlockNextStep() {
+        var current = approvedPlan()
+        current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.completeStep(current, "story", "Screenplay ready") as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.updateGrantedPermissions(current, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Blocked)
+    }
+
 }
