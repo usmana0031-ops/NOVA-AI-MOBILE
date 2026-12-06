@@ -365,6 +365,22 @@ private fun NovaAiApp() {
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
     var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
+    val diagnosticsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                    writer.write("NOVA AI — ANDROID PROJECT DIAGNOSTICS\n")
+                    writer.write("Generated: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(java.util.Date())}\n")
+                    writer.write("Files inspected: ${codeLabFiles.size}\n\n")
+                    writer.write(buildReport.joinToString("\n"))
+                    writer.write("\n")
+                } ?: throw IllegalStateException("Could not open the selected destination.")
+                codeLabNotice = "Diagnostic report exported."
+            } catch (e: Exception) {
+                codeLabNotice = e.message ?: "Could not export diagnostic report."
+            }
+        }
+    }
     val projectZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             projectImportBusy = true
@@ -629,6 +645,7 @@ private fun NovaAiApp() {
                                     Text("ZIP import is limited to 50 files and 2 MB expanded text. Unsafe paths, duplicate entries and oversized archives are rejected.", color = muted, fontSize = 11.sp)
                                     Text(codeLabNotice, color = cyan, fontSize = 11.sp)
                                     Button(onClick = { buildReport = inspectAndroidProject(codeLabFiles) }, enabled = codeLabFiles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Run project diagnostics") }
+                                    OutlinedButton(onClick = { diagnosticsExportLauncher.launch("NOVA_Android_Diagnostics.txt") }, enabled = buildReport.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Export diagnostic report (TXT)") }
                                     if (buildReport.isNotEmpty()) {
                                         Divider(color = Color(0xFF344158))
                                         Text("DIAGNOSTIC REPORT", color = cyan, fontWeight = FontWeight.Bold)
