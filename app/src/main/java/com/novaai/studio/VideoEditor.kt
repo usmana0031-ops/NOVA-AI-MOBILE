@@ -100,14 +100,13 @@ object VideoEditor {
             EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
         }
         val sequences = mutableListOf(
-            EditedMediaItemSequence.withVideoFrom(editedItems)
+            EditedMediaItemSequence.Builder(editedItems).build()
         )
         if (backgroundAudio != null) {
             val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(backgroundAudio))
                 .setRemoveVideo(true)
                 .build()
-            sequences += EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
-                .buildUpon()
+            sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
                 .build()
         }
