@@ -493,6 +493,7 @@ private fun NovaAiApp() {
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
     var sceneReelBusy by remember { mutableStateOf(false) }
+    var burnInSubtitles by rememberSaveable { mutableStateOf(true) }
     var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
     var assistantPrompt by rememberSaveable { mutableStateOf("") }
     var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
@@ -571,7 +572,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles)
                     sceneReelStatus = "Scene reel MP4 exported with title cards and selected audio tracks. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -995,7 +996,7 @@ private fun NovaAiApp() {
                                     Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
-                                    Text("Create a single MP4 with optional opening/closing title cards, ordered scene media, background music and a separate voice-over track. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
+                                    Text("Create a single MP4 with optional title cards, ordered scenes, background music, voice-over and embedded subtitles. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
                                     OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Default image duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     OutlinedTextField(value = openingTitle, onValueChange = { value -> openingTitle = value.take(60); prefs.edit().putString("opening_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = endingTitle, onValueChange = { value -> endingTitle = value.take(60); prefs.edit().putString("ending_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
@@ -1010,6 +1011,13 @@ private fun NovaAiApp() {
                                     if (voiceoverAudioUri != null) {
                                         Text("Separate voice-over track selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
                                         TextButton(onClick = { voiceoverAudioUri = null; prefs.edit().remove("voiceover_audio_uri").apply() }) { Text("Remove voice-over") }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Burn subtitles into MP4", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                            Text("Dialogue appears on the video; SRT export remains separate.", color = muted, fontSize = 11.sp)
+                                        }
+                                        Switch(checked = burnInSubtitles, onCheckedChange = { burnInSubtitles = it })
                                     }
                                     Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
                                     Text(sceneReelStatus, color = if (sceneReelStatus.contains("exported") || sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
