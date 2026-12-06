@@ -123,7 +123,7 @@ internal object StoryPlanner {
             1 -> CameraShot("medium two-thirds shot", "35mm", "gentle lateral dolly", "subject placed off-centre with environmental context and clean headroom", "show character interaction with the environment")
             2 -> CameraShot("tight facial close-up", "85mm", "restrained handheld drift", "shallow depth of field with eyes held in sharp focus", "capture a readable emotional reaction")
             3 -> CameraShot("over-the-shoulder composition", "50mm", "deliberate rack focus", "foreground clue leads the eye toward the subject while preserving screen direction", "connect the character to a clue or another person")
-            4 -> CameraShot("moving tracking shot", "35mm", "smooth motivated tracking movement", "strong foreground and background separation with readable action axis", "follow movement without losing spatial clarity")
+            4 -> CameraShot("moving tracking shot", "40mm", "smooth motivated tracking movement", "strong foreground and background separation with readable action axis", "follow movement without losing spatial clarity")
             else -> CameraShot("insert close-up of the important prop or clue", "100mm macro", "slow tilt with a subtle focus pull", "clean isolated detail with no distracting objects", "make a story-critical object or clue legible")
         }
     }
