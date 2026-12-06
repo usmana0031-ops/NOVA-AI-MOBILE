@@ -1226,6 +1226,17 @@ private fun NovaAiApp() {
                                                          enabled = sourceIndex >= 0 && nextScene != null,
                                                          modifier = Modifier.weight(1f)
                                                      ) { Text("↓ Move later") }
+                                                      OutlinedButton(
+                                                          onClick = {
+                                                              if (sourceIndex in plan.indices && plan.size < 100) {
+                                                                  val original = plan[sourceIndex]
+                                                                  val duplicate = original.copy(title = (original.title.ifBlank { "Untitled scene" } + " (Copy)").take(120))
+                                                                  plan = SceneOrder.insertAfter(plan, sourceIndex, duplicate, 100)
+                                                              }
+                                                          },
+                                                          enabled = sourceIndex >= 0 && plan.size < 100,
+                                                          modifier = Modifier.weight(1f)
+                                                      ) { Text("＋ Duplicate") }
                                                  }
                                                  val transitionMs = SceneTimeline.transitionPauseDurationMs(scene.transitionAfter)
                                                  if (slot.sceneIndex < sceneSlots.lastIndex && transitionMs > 0L) {

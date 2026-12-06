@@ -12,4 +12,11 @@ internal object SceneOrder {
         reordered.add(toIndex, moved)
         return reordered
     }
+
+    /** Inserts a caller-prepared duplicate immediately after a valid source scene. */
+    fun <T> insertAfter(items: List<T>, sourceIndex: Int, duplicate: T, maxItems: Int = 100): List<T> {
+        require(sourceIndex in items.indices) { "Source scene index is outside the timeline." }
+        require(maxItems > 0 && items.size < maxItems) { "Timeline scene limit reached." }
+        return items.toMutableList().apply { add(sourceIndex + 1, duplicate) }
+    }
 }
