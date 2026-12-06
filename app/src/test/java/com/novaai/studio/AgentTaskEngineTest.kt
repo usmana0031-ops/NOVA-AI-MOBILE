@@ -91,7 +91,15 @@ class AgentTaskEngineTest {
         assertTrue(current.audit.any { it.event == "STEP_SUCCEEDED" })
     }
     @Test fun pausedPlanCannotAuthorizeAnotherStepUntilResumed() {
-        var current = (AgentTaskEngine.authorizeNextStep(approvedPlan()) as AgentPolicyResult.Allowed).plan
+        val tool = AgentTool("local.pause-test", setOf(AgentPermission.LOCAL_READ))
+        var current = AgentTaskEngine.createPlan("paused", "Two local steps", listOf(
+            AgentTaskStep("one", "First", tool),
+            AgentTaskStep("two", "Second", tool)
+        ))
+        current = (AgentTaskEngine.approvePlan(current, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.pause(current) is AgentPolicyResult.Blocked)
+        current = (AgentTaskEngine.completeStep(current, "one", "Done") as AgentPolicyResult.Allowed).plan
         current = (AgentTaskEngine.pause(current) as AgentPolicyResult.Allowed).plan
         assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Blocked)
         current = (AgentTaskEngine.resume(current) as AgentPolicyResult.Allowed).plan
