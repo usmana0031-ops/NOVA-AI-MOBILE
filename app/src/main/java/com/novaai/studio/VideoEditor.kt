@@ -152,60 +152,64 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 }
 
 object VideoEditor {
-    fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long) {
-        require(startMs >= 0 && endMs > startMs) { "End time must be greater than start time." }
-        val inputFd = context.contentResolver.openFileDescriptor(input, "r")
+    @OptIn(UnstableApi::class)
+    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long) {
+        val range = VideoTrimRange(startMs, endMs)
+        val mime = context.contentResolver.getType(input)?.lowercase()
+        require(mime?.startsWith("video/") == true) { "Select a supported video file." }
+        context.contentResolver.openAssetFileDescriptor(input, "r")?.use { }
             ?: throw IllegalStateException("Could not open the selected video.")
-        val outputFd = context.contentResolver.openFileDescriptor(output, "w")
-            ?: throw IllegalStateException("Could not create the output file.")
-        val extractor = MediaExtractor()
-        var muxer: MediaMuxer? = null
-        var muxerStarted = false
+
+        val clipping = MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(range.startMs)
+            .setEndPositionMs(range.endMs)
+            .build()
+        val item = EditedMediaItem.Builder(
+            MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
+        ).build()
+        val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
+        val composition = Composition.Builder(sequence).build()
+        val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
+        tempFile.delete()
         try {
-            extractor.setDataSource(inputFd.fileDescriptor)
-            muxer = MediaMuxer(outputFd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val trackMap = IntArray(extractor.trackCount) { -1 }
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    trackMap[i] = muxer.addTrack(format)
-                    extractor.selectTrack(i)
-                }
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            if (continuation.isActive) continuation.resumeWithException(exportException)
+                        }
+                    }).build()
+                continuation.invokeOnCancellation { transformer.cancel() }
+                try { transformer.start(composition, tempFile.absolutePath) }
+                catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
             }
-            if (trackMap.none { it >= 0 }) throw IllegalStateException("No supported audio or video track was found.")
-            muxer.start()
-            muxerStarted = true
-            extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val buffer = ByteBuffer.allocate(8 * 1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-            var basePts = -1L
-            val endUs = endMs * 1000L
-            while (true) {
-                val sourceTrack = extractor.sampleTrackIndex
-                if (sourceTrack < 0) break
-                val sampleTime = extractor.sampleTime
-                if (sampleTime < 0 || sampleTime > endUs) break
-                val destinationTrack = trackMap.getOrNull(sourceTrack) ?: -1
-                if (destinationTrack >= 0) {
-                    buffer.clear()
-                    val size = extractor.readSampleData(buffer, 0)
-                    if (size < 0) break
-                    if (basePts < 0) basePts = sampleTime
-                    info.set(0, size, (sampleTime - basePts).coerceAtLeast(0L), extractor.sampleFlags)
-                    muxer.writeSampleData(destinationTrack, buffer, info)
-                }
-                extractor.advance()
+            currentCoroutineContext().ensureActive()
+            check(tempFile.isFile && tempFile.length() > 0L) { "Video trim completed without producing an MP4." }
+            withContext(Dispatchers.IO) {
+                currentCoroutineContext().ensureActive()
+                val expected = tempFile.length()
+                val copied = context.contentResolver.openOutputStream(output, "w")?.use { destination ->
+                    tempFile.inputStream().use { source ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            destination.write(buffer, 0, count)
+                            total += count
+                        }
+                        destination.flush()
+                        total
+                    }
+                } ?: throw IllegalStateException("Could not open the MP4 destination.")
+                check(copied == expected) { "MP4 copy was incomplete ($copied of $expected bytes)." }
             }
-            if (basePts < 0) throw IllegalStateException("No video or audio samples were found in that time range.")
         } finally {
-            if (muxerStarted) {
-                try { muxer?.stop() } catch (_: Exception) { }
-            }
-            muxer?.release()
-            extractor.release()
-            inputFd.close()
-            outputFd.close()
+            tempFile.delete()
         }
     }
 

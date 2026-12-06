@@ -601,13 +601,12 @@ private fun NovaAiApp() {
     val videoExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
         val inputUri = videoUri
         if (outputUri != null && inputUri != null) {
-            val start = startSeconds.toLongOrNull() ?: 0L
-            val end = endSeconds.toLongOrNull() ?: 0L
             videoBusy = true
             videoStatus = "Trimming and exporting MP4…"
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, start * 1000L, end * 1000L) }
+                    val range = VideoTrimRange.fromSeconds(startSeconds, endSeconds)
+                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs) }
                     videoStatus = "MP4 export completed. Find it in the folder you selected."
                 } catch (e: Exception) {
                     videoStatus = e.message ?: "Export failed. Check the video and time range."
@@ -1128,7 +1127,7 @@ private fun NovaAiApp() {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Trim a clip and export MP4", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                    Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
+                                    Text("This trim tool uses Media3 clipping and export to create a new MP4 for the selected start/end range, retaining supported audio and video. Export may take longer because media can be re-encoded.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Create a single MP4 with optional title cards, ordered scenes, background music, voice-over and embedded subtitles. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
@@ -1278,7 +1277,7 @@ private fun NovaAiApp() {
                                         OutlinedTextField(value = startSeconds, onValueChange = { startSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("Start (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         OutlinedTextField(value = endSeconds, onValueChange = { endSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("End (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     }
-                                    Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && (endSeconds.toLongOrNull() ?: 0L) > (startSeconds.toLongOrNull() ?: 0L) && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
+                                    Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && runCatching { VideoTrimRange.fromSeconds(startSeconds, endSeconds) }.isSuccess && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
                                     if (videoBusy) {
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
                                         Text("Copying the selected video range. Please wait…", color = muted, fontSize = 11.sp)
