@@ -57,6 +57,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun String.toAspectRatio(): Float? = when (this) {
+    "9:16" -> 9f / 16f
+    "16:9" -> 16f / 9f
+    "1:1" -> 1f
+    "4:5" -> 4f / 5f
+    else -> null
+}
+
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String, val selectedMedia: List<String> = emptyList(), val backgroundAudioUri: String? = null, val voiceoverAudioUri: String? = null, val openingTitle: String = "", val endingTitle: String = "", val titleDurationSeconds: Int = 3, val voiceText: String = "")
 private data class BundleCheck(val files: Int, val errors: List<String>, val warnings: List<String>)
@@ -576,6 +584,7 @@ private fun NovaAiApp() {
     var startSeconds by rememberSaveable { mutableStateOf("0") }
     var endSeconds by rememberSaveable { mutableStateOf("15") }
     var trimRotation by rememberSaveable { mutableStateOf("0") }
+    var trimAspectRatio by rememberSaveable { mutableStateOf("Original") }
     var trimCropLeft by rememberSaveable { mutableFloatStateOf(0f) }
     var trimCropRight by rememberSaveable { mutableFloatStateOf(0f) }
     var trimCropTop by rememberSaveable { mutableFloatStateOf(0f) }
@@ -647,7 +656,7 @@ private fun NovaAiApp() {
             scope.launch {
                 try {
                     val range = VideoTrimRange.fromSeconds(startSeconds, endSeconds)
-                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs, VideoRotation(trimRotation.toFloat()).degrees, VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt())) }
+                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs, VideoRotation(trimRotation.toFloat()).degrees, VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt()), trimAspectRatio.toAspectRatio()) }
                     videoStatus = "MP4 export completed. Find it in the folder you selected."
                 } catch (e: Exception) {
                     videoStatus = e.message ?: "Export failed. Check the video and time range."
@@ -1573,6 +1582,20 @@ private fun NovaAiApp() {
                                             }
                                         }
                                     }
+                                    Text("OUTPUT ASPECT RATIO", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        listOf("Original", "9:16", "16:9", "1:1", "4:5").forEach { ratio ->
+                                            OutlinedButton(
+                                                onClick = { trimAspectRatio = ratio },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text(if (trimAspectRatio == ratio) "✓ $ratio" else ratio, fontSize = 10.sp) }
+                                        }
+                                    }
+                                    Text(
+                                        if (trimAspectRatio == "Original") "Original keeps your manual crop settings."
+                                        else "$trimAspectRatio applies a centered crop using source dimensions and selected rotation; this overrides the freeform sliders.",
+                                        color = muted, fontSize = 10.sp
+                                    )
                                     Text("FREEFORM CROP • ADJUST EACH EDGE", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text("LEFT • ${trimCropLeft.toInt()}%", color = muted, fontSize = 11.sp)
                                     Slider(value = trimCropLeft, onValueChange = { trimCropLeft = it }, valueRange = 0f..40f)
