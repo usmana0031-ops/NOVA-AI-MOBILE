@@ -26,10 +26,11 @@ internal data class TimelineClip(
         require(sourceStartMs >= 0L && sourceEndMs > sourceStartMs) { "Clip source range is invalid." }
         require(playbackSpeed.isFinite() && playbackSpeed in 0.25f..4f) { "Clip speed must be between 0.25x and 4x." }
         require(gain.isFinite() && gain in 0f..2f) { "Clip gain must be between 0 and 200 percent." }
+        require(durationMs <= Long.MAX_VALUE - timelineStartMs) { "Clip end exceeds the supported timeline range." }
     }
 
     val durationMs: Long
-        get() = ((sourceEndMs - sourceStartMs) / playbackSpeed).toLong().coerceAtLeast(1L)
+        get() = kotlin.math.ceil((sourceEndMs - sourceStartMs).toDouble() / playbackSpeed.toDouble()).toLong().coerceAtLeast(1L)
 
     val timelineEndMs: Long
         get() = Math.addExact(timelineStartMs, durationMs)
