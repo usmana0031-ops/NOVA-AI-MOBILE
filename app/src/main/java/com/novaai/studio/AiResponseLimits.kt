@@ -1,3 +1,5 @@
+package com.novaai.studio
+
 internal fun readBoundedText(reader: java.io.Reader, maxChars: Int): String {
     require(maxChars > 0) { "Response size limit must be positive." }
     val result = StringBuilder(minOf(maxChars, 8192))
