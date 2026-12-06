@@ -1668,7 +1668,7 @@ private fun NovaAiApp() {
                         }
                         item { Text("Reference images can be selected and saved with character profiles. Image generation currently uses text prompts only; sending an existing reference image to a vision/image model for identity matching is not yet supported.", color = muted, fontSize = 12.sp) }
                     }
-                    if (confirmImageGeneration) {
+                    item { if (confirmImageGeneration) {
                         AlertDialog(
                             onDismissRequest = { if (!imageBusy) confirmImageGeneration = false },
                             title = { Text("Approve image generation?") },
@@ -1680,12 +1680,11 @@ private fun NovaAiApp() {
                                     imageStatus = "Sending approved request to image provider…"
                                     val requestPrompt = runCatching {
                                         MediaPromptPlanner.characterReference(heroName, heroDescription, imagePrompt)
-                                    }.getOrElse { error ->
+                                    }.getOrNull()
+                                    if (requestPrompt == null) {
                                         imageBusy = false
-                                        imageStatus = error.message ?: "Character image prompt is incomplete."
-                                        return@TextButton
-                                    }
-                                    scope.launch {
+                                        imageStatus = "Character prompt is incomplete. Add a name, appearance and image direction."
+                                    } else scope.launch {
                                         val result = runCatching {
                                             withContext(Dispatchers.IO) {
                                                 AiMediaClient.generateImage(endpoint, imageModel.trim(), apiKey, requestPrompt)
@@ -1719,7 +1718,7 @@ private fun NovaAiApp() {
                             },
                             dismissButton = { TextButton(onClick = { confirmImageGeneration = false }) { Text("Cancel") } }
                         )
-                    }
+                    } }
                     "Voice" -> {
                         item {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
