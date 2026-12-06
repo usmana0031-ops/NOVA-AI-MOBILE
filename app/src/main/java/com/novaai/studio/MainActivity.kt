@@ -1399,7 +1399,7 @@ private fun NovaAiApp() {
                             val sceneSlots = if (previewScenes.isEmpty()) emptyList() else runCatching {
                                 val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
                                 SceneTimeline.buildSceneSlots(
-                                    sceneDurationsMs = previewScenes.map { it.durationSeconds.coerceIn(2, 20) * 1_000L },
+                                    sceneDurationsMs = previewScenes.map(::sceneTimelineDurationMs),
                                     transitions = previewScenes.map { it.transitionAfter },
                                     openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L
                                 )
