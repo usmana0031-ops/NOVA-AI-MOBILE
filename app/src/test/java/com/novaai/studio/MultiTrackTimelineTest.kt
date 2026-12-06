@@ -44,6 +44,16 @@ class MultiTrackTimelineTest {
         assertEquals(0.5f, edited.clips.single().gain)
     }
 
+    @Test fun fractionalPlaybackSpeedRoundsDurationUpToPreserveFinalFrame() {
+        val clip = video().copy(sourceStartMs = 0L, sourceEndMs = 1_001L, playbackSpeed = 1.5f)
+        assertEquals(668L, clip.durationMs)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsTimelineEndOverflow() {
+        video().copy(timelineStartMs = Long.MAX_VALUE - 1L, sourceStartMs = 0L, sourceEndMs = 10L)
+    }
+
     @Test fun removingClipLeavesOtherTracksUntouched() {
         val timeline = MultiTrackTimeline(listOf(video(), TimelineClip(
             "voice", TimelineTrack.VOICEOVER, "content://audio/voice", 500L, 0L, 4_000L
