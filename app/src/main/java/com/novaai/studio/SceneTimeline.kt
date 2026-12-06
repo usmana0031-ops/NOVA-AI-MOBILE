@@ -1,9 +1,45 @@
 package com.novaai.studio
 
 /**
+ * A scene's absolute position in the assembled reel timeline.
+ */
+internal data class SceneTimelineSlot(
+    val sceneIndex: Int,
+    val startMs: Long,
+    val endMs: Long
+) {
+    val durationMs: Long get() = endMs - startMs
+}
+
+/**
  * Pure timeline calculations shared by the editor and local JVM tests.
  */
 internal object SceneTimeline {
+    /**
+     * Builds absolute scene positions, accounting for an optional opening title
+     * and supported pauses between scenes. The ending title is intentionally
+     * outside scene slots and can be added to the final reel duration separately.
+     */
+    fun buildSceneSlots(
+        sceneDurationsMs: List<Long>,
+        transitions: List<String>,
+        openingTitleDurationMs: Long = 0L
+    ): List<SceneTimelineSlot> {
+        require(sceneDurationsMs.isNotEmpty()) { "At least one scene is required." }
+        require(sceneDurationsMs.all { it > 0L }) { "Scene durations must be positive." }
+        require(openingTitleDurationMs >= 0L) { "Opening title duration cannot be negative." }
+        var cursor = openingTitleDurationMs
+        return sceneDurationsMs.mapIndexed { index, duration ->
+            val start = cursor
+            val end = Math.addExact(start, duration)
+            cursor = end
+            if (index < sceneDurationsMs.lastIndex) {
+                cursor = Math.addExact(cursor, transitionPauseDurationMs(transitions.getOrNull(index).orEmpty()))
+            }
+            SceneTimelineSlot(index, start, end)
+        }
+    }
+
     /**
      * Resolves the duration used by a scene and its subtitle/audio timeline.
      * Images always use the requested duration. Videos use the smaller positive
