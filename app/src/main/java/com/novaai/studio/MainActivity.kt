@@ -485,13 +485,19 @@ private fun NovaAiApp() {
                 require(importedProjects.isNotEmpty() || importedCharacters.isNotEmpty()) { "The backup contains no projects or characters." }
                 Pair(importedProjects, importedCharacters)
             }.onSuccess { (importedProjects, importedCharacters) ->
-                projects = (importedProjects + projects).distinctBy { it.id }.take(200)
-                characters = (importedCharacters + characters).distinctBy { it.id }.take(200)
-                prefs.edit()
-                    .putString("projects_json", writeProjects(projects))
-                    .putString("characters_json", writeCharacters(characters))
-                    .apply()
-                projectNotice = "Backup imported: ${importedProjects.size} project(s), ${importedCharacters.size} character(s). Media references may need relinking if their original files moved."
+                val mergedProjects = (importedProjects + projects).distinctBy { it.id }.take(200)
+                val mergedCharacters = (importedCharacters + characters).distinctBy { it.id }.take(200)
+                val saved = prefs.edit()
+                    .putString("projects_json", writeProjects(mergedProjects))
+                    .putString("characters_json", writeCharacters(mergedCharacters))
+                    .commit()
+                if (saved) {
+                    projects = mergedProjects
+                    characters = mergedCharacters
+                    projectNotice = "Backup imported and saved: ${importedProjects.size} project(s), ${importedCharacters.size} character(s). Media references may need relinking if their original files moved."
+                } else {
+                    projectNotice = "Backup was read, but Android could not save it. Existing workspace was left unchanged; check device storage and try again."
+                }
             }.onFailure { projectNotice = "Backup import failed: ${it.message ?: "invalid backup"}" }
         }
     }
