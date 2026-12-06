@@ -1,11 +1,12 @@
 package com.novaai.studio
 
 /**
- * Adds clip-local fades where two clips on the same continuous audio track overlap.
+ * Adds clip-local fades for true handoffs between overlapping clips on the same
+ * continuous audio track.
  *
- * This makes overlapping music/voice clips crossfade during preview/export using
- * the existing per-clip AudioFadeEnvelope. Sound effects are left untouched so
- * short impact sounds do not unexpectedly fade away.
+ * A clip that is fully contained by another clip is treated as an overlay, not
+ * as a replacement: fading the longer clip at its end would place the fade
+ * outside the actual overlap. Sound effects are left untouched.
  */
 internal object AudioCrossfadePlanner {
     fun apply(clips: List<AudioMixClip>): List<AudioMixClip> {
@@ -18,12 +19,18 @@ internal object AudioCrossfadePlanner {
                 .sortedWith(compareBy<AudioMixClip> { it.timelineStartMs }.thenBy { it.id })
                 .toList()
 
-            ordered.zipWithNext().forEach { (outgoing, incoming) ->
-                val overlapMs = minOf(outgoing.timelineEndMs, incoming.timelineEndMs) -
-                    incoming.timelineStartMs
-                if (overlapMs > 0L) {
-                    fadeOuts[outgoing.id] = maxOf(fadeOuts[outgoing.id] ?: outgoing.fadeOutMs, overlapMs)
-                    fadeIns[incoming.id] = maxOf(fadeIns[incoming.id] ?: incoming.fadeInMs, overlapMs)
+            ordered.forEachIndexed { index, outgoing ->
+                ordered.drop(index + 1).forEach { incoming ->
+                    if (incoming.timelineStartMs >= outgoing.timelineEndMs) return@forEach
+                    // Only crossfade when the incoming clip continues beyond the
+                    // outgoing clip. A contained clip is an overlay, not a handoff.
+                    if (incoming.timelineEndMs <= outgoing.timelineEndMs) return@forEach
+
+                    val overlapMs = outgoing.timelineEndMs - incoming.timelineStartMs
+                    if (overlapMs > 0L) {
+                        fadeOuts[outgoing.id] = maxOf(fadeOuts[outgoing.id] ?: outgoing.fadeOutMs, overlapMs)
+                        fadeIns[incoming.id] = maxOf(fadeIns[incoming.id] ?: incoming.fadeInMs, overlapMs)
+                    }
                 }
             }
         }
