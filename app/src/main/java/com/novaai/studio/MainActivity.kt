@@ -1812,13 +1812,20 @@ private fun NovaAiApp() {
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
                                         OutlinedButton(
                                             onClick = {
-                                                prompt = assistantResult.take(24_000)
-                                                selected = "Story Studio"
-                                                prefs.edit().putString("last_prompt", prompt).apply()
-                                                assistantStatus = "Story brief transferred to Story Studio. Review it, choose your character and scene count, then generate the production plan."
+                                                val brief = assistantResult.take(24_000)
+                                                prompt = brief
+                                                prefs.edit().putString("last_prompt", brief).apply()
+                                                try {
+                                                    val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
+                                                    applySceneEdit(createLocalPlan(brief, requestedScenes, heroName, heroDescription))
+                                                    selected = "Story Studio"
+                                                    assistantStatus = "Local scene plan created from NOVA's response. Review the scenes and save the project in Story Studio."
+                                                } catch (e: Exception) {
+                                                    assistantStatus = e.message ?: "Could not convert the response into a scene plan."
+                                                }
                                             },
                                             modifier = Modifier.fillMaxWidth()
-                                        ) { Text("Use this response as a Story Studio brief") }
+                                        ) { Text("Turn NOVA response into editable scenes") }
                                         OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
                                         OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_Project_Bundle.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export project files as ZIP") }
                                         OutlinedButton(onClick = {
