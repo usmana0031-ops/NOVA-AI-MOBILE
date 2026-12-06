@@ -73,7 +73,7 @@ internal data class AudioMixPlan(
                     fadeOutMs = clip.fadeOutMs
                 )
             }
-            return AudioMixPlan(durationMs, audioClips)
+            return AudioMixPlan(durationMs, AudioCrossfadePlanner.apply(audioClips))
         }
     }
 }
