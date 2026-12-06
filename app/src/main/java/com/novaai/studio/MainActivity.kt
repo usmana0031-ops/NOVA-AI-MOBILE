@@ -178,10 +178,19 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         if (!Regex("<activity").containsMatchIn(manifest)) report += "WARNING • No activity declaration found in manifest."
         if (!Regex("android.intent.action.MAIN").containsMatchIn(manifest) || !Regex("android.intent.category.LAUNCHER").containsMatchIn(manifest)) report += "WARNING • No standard launcher activity intent filter detected."
         val targetSdk = Regex("""targetSdk(?:Version)?\s*[= ]\s*["']?(\d+)""").find(appBuild.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-        val launcherActivities = Regex("""<activity\b[^>]*>.*?</activity>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .findAll(manifest).filter { Regex("android.intent.action.MAIN").containsMatchIn(it.value) && Regex("android.intent.category.LAUNCHER").containsMatchIn(it.value) }
-        if (targetSdk != null && targetSdk >= 31 && launcherActivities.any { !Regex("""android:exported\s*=\s*["'](true|false)["']""").containsMatchIn(it.value) }) {
-            report += "ERROR • Android 12+ target detected, but a launcher activity is missing android:exported."
+        val componentBlocks = Regex(
+            """(?is)<(activity|activity-alias|service|receiver|provider)\b[^>]*(?:/>|>.*?</\1\s*>)"""
+        ).findAll(manifest).map { it.value }
+        if (targetSdk != null && targetSdk >= 31) {
+            val missingExported = componentBlocks.filter { component ->
+                Regex("""<intent-filter\b""", RegexOption.IGNORE_CASE).containsMatchIn(component) &&
+                    !Regex("""android:exported\s*=\s*["'](true|false)["']""", RegexOption.IGNORE_CASE).containsMatchIn(component)
+            }
+            if (missingExported.isNotEmpty()) {
+                report += "ERROR • Android 12+ target detected, but ${missingExported.size} manifest component(s) with intent filters are missing android:exported."
+            } else {
+                report += "PASS • Android 12+ manifest exported attributes checked for components with intent filters."
+            }
         }
     }
     if (kotlinFiles.isEmpty() && javaFiles.isEmpty()) report += "ERROR • No Kotlin or Java source files found."
