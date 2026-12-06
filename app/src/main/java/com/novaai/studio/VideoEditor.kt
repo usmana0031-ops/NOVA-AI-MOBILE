@@ -155,7 +155,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
+    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0), outputAspectRatio: Float? = null) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
         val mime = context.contentResolver.getType(input)?.lowercase()
@@ -171,6 +171,20 @@ object VideoEditor {
             }
         } ?: throw IllegalArgumentException("Could not read the source video duration. Try another video file.")
         range.requireWithinDuration(sourceDurationMs)
+        val effectiveCrop = outputAspectRatio?.let { targetAspect ->
+            val retriever = MediaMetadataRetriever()
+            val dimensions = try {
+                retriever.setDataSource(context, input)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video width.")
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video height.")
+                if (rotation.degrees == 90f || rotation.degrees == 270f) height to width else width to height
+            } finally {
+                retriever.release()
+            }
+            VideoCrop.centeredForAspect(dimensions.first, dimensions.second, targetAspect)
+        } ?: crop
 
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(range.startMs)
@@ -181,7 +195,7 @@ object VideoEditor {
             .build()
         val item = EditedMediaItem.Builder(
             MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
-        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(crop.left, crop.right, crop.bottom, crop.top)))).build()
+        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(effectiveCrop.left, effectiveCrop.right, effectiveCrop.bottom, effectiveCrop.top)))).build()
         val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
         val composition = Composition.Builder(listOf(sequence)).build()
         val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
