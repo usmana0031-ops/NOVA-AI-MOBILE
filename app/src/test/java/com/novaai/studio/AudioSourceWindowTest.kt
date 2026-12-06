@@ -58,6 +58,33 @@ class AudioSourceWindowTest {
         assertFalse(window.loopToTimelineEnd)
     }
 
+    @Test fun soundEffectKeepsTrimmedSourceOffsetAndClampsAtSourceEnd() {
+        val window = AudioSourceWindow.resolve(
+            clip(
+                TimelineTrack.SOUND_EFFECT,
+                startMs = 4_000L,
+                endMs = 6_000L,
+                sourceStartMs = 1_500L,
+                sourceEndMs = 5_000L
+            ),
+            sourceDurationMs = 2_200L,
+            timelineDurationMs = 10_000L
+        )
+        assertEquals(1_500L, window.sourceStartMs)
+        assertEquals(2_200L, window.sourceEndMs)
+        assertFalse(window.loopToTimelineEnd)
+    }
+
+    @Test fun soundEffectDoesNotLoopWhenSourceIsLongerThanItsTimelineClip() {
+        val window = AudioSourceWindow.resolve(
+            clip(TimelineTrack.SOUND_EFFECT, startMs = 2_000L, endMs = 3_000L),
+            sourceDurationMs = 20_000L,
+            timelineDurationMs = 10_000L
+        )
+        assertEquals(10_000L, window.sourceEndMs)
+        assertFalse(window.loopToTimelineEnd)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsClipStartingAfterSourceEnd() {
         AudioSourceWindow.resolve(
