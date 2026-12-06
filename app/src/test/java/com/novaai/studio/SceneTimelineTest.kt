@@ -251,3 +251,56 @@ class StructuredCameraShotTest {
         assertEquals(StoryPlanner.cameraShotFor(1), StoryPlanner.cameraShotFor(7))
     }
 }
+
+
+class VoiceoverPlannerTest {
+    @Test
+    fun buildsScriptInSceneOrderAndSkipsEmptyDialogue() {
+        val script = VoiceoverPlanner.buildScript(
+            listOf(
+                VoiceoverScene(1, "Opening", "Narrator: The city is quiet.", 5),
+                VoiceoverScene(2, "Empty beat", "  ", 4),
+                VoiceoverScene(3, "Reveal", "Hero: I found the signal.", 6)
+            )
+        )
+        assertTrue(script.text.indexOf("Opening") < script.text.indexOf("Reveal"))
+        assertTrue(script.text.contains("The city is quiet."))
+        assertTrue(!script.text.contains("Empty beat"))
+        assertEquals(2, script.sceneCount)
+    }
+
+    @Test
+    fun estimateUsesReadableWordCountAndPositiveDuration() {
+        val estimate = VoiceoverPlanner.estimate("One two three four five six seven eight nine ten")
+        assertEquals(10, estimate.wordCount)
+        assertTrue(estimate.durationSeconds > 0)
+    }
+
+    @Test
+    fun emptyScriptHasZeroDuration() {
+        val estimate = VoiceoverPlanner.estimate("   ")
+        assertEquals(0, estimate.wordCount)
+        assertEquals(0, estimate.durationSeconds)
+    }
+
+    @Test
+    fun scriptAddsScenePacingWithoutChangingDialogueWords() {
+        val script = VoiceoverPlanner.buildScript(
+            listOf(VoiceoverScene(1, "First", "Hello there.", 5), VoiceoverScene(2, "Second", "We made it.", 5))
+        )
+        assertTrue(script.text.contains("SCENE 1"))
+        assertTrue(script.text.contains("SCENE 2"))
+        assertEquals(5, script.wordCount)
+        assertTrue(script.durationSeconds >= 2)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidSceneNumber() {
+        VoiceoverPlanner.buildScript(listOf(VoiceoverScene(0, "Bad", "Text", 5)))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeSceneDuration() {
+        VoiceoverPlanner.buildScript(listOf(VoiceoverScene(1, "Bad", "Text", -1)))
+    }
+}

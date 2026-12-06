@@ -1255,6 +1255,25 @@ private fun NovaAiApp() {
                                     Text("VOICE STUDIO", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Speech and character voices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(value = voiceText, onValueChange = { voiceText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Text to speak") }, placeholder = { Text("Paste dialogue or a narration script…") }, minLines = 4)
+                                    val voiceoverEstimate = remember(voiceText) { VoiceoverPlanner.estimate(voiceText) }
+                                    if (voiceoverEstimate.wordCount > 0) {
+                                        Text("Estimated narration: " + voiceoverEstimate.durationSeconds + "s • " + voiceoverEstimate.wordCount + " words", color = muted, fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val script = VoiceoverPlanner.buildScript(plan.mapIndexed { index, scene ->
+                                                VoiceoverScene(index + 1, scene.title, scene.dialogue, scene.durationSeconds)
+                                            })
+                                            if (script.text.isNotBlank()) {
+                                                voiceText = script.text
+                                                voiceStatus = "Scene-by-scene narration script prepared • " + script.wordCount + " words • about " + script.durationSeconds + "s."
+                                            } else {
+                                                voiceStatus = "Generate a story with scene dialogue first."
+                                            }
+                                        },
+                                        enabled = plan.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Generate scene-by-scene voice script") }
                                     val availableLocales = remember(ttsReady) { if (ttsReady) tts.availableLanguages.orEmpty().sortedBy { it.displayName }.distinctBy { it.toLanguageTag() } else emptyList() }
                                     val availableVoices = remember(ttsReady, selectedLanguageTag) { if (ttsReady) tts.voices.orEmpty().filter { it.locale.toLanguageTag() == selectedLanguageTag }.sortedBy { it.name } else emptyList() }
                                     Box {
