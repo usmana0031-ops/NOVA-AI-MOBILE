@@ -37,6 +37,7 @@ internal object AiEndpoint {
         val endpointPath = when {
             path.endsWith("/chat/completions") && suffix == "chat/completions" -> path
             path.endsWith("/models") && suffix == "models" -> path
+            path.endsWith("/images/generations") && suffix == "images/generations" -> path
             path.endsWith("/chat/completions") -> path.removeSuffix("chat/completions") + "models"
             path.endsWith("/models") -> path.removeSuffix("models") + "chat/completions"
             else -> "$path/$suffix"
