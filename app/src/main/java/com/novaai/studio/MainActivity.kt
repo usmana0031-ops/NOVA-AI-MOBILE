@@ -28,6 +28,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -2619,6 +2620,10 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
     val moveClip by rememberUpdatedState(onMoveClip)
     val trimClip by rememberUpdatedState(onTrimClip)
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var playheadMs by rememberSaveable { mutableLongStateOf(0L) }
+    var selectedClipId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedClip = clips.firstOrNull { it.id == selectedClipId }
+    playheadMs = playheadMs.coerceIn(0L, totalDuration)
     val scrollState = rememberScrollState()
     val timelineScope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -2632,6 +2637,17 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
             TextButton(onClick = { zoom = (zoom * 1.5f).coerceAtMost(8f) }) { Text("+") }
             TextButton(onClick = { zoom = 1f; timelineScope.launch { scrollState.animateScrollTo(0) } }) { Text("Fit") }
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("PLAYHEAD", color = Color(0xFFF87171), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(SceneTimeline.formatDuration(playheadMs), color = Color.White, fontSize = 10.sp)
+        }
+        Slider(
+            value = playheadMs.toFloat(),
+            onValueChange = { playheadMs = it.toLong().coerceIn(0L, totalDuration) },
+            valueRange = 0f..totalDuration.toFloat(),
+            modifier = Modifier.fillMaxWidth()
+        )
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val virtualWidth = maxWidth * zoom
             val virtualWidthPx = with(density) { virtualWidth.toPx().coerceAtLeast(1f) }
@@ -2659,6 +2675,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                 if (widthFraction > 0.002f) {
                                     androidx.compose.foundation.layout.Box(
                                         Modifier.offset(x = virtualWidth * startFraction).width(virtualWidth * widthFraction).height(27.dp).align(androidx.compose.ui.Alignment.CenterStart)
+                                            .clickable { selectedClipId = clip.id }
                                             .pointerInput(clip.id, totalDuration, zoom) {
                                                 detectDragGestures { change, dragAmount ->
                                                     change.consume()
@@ -2668,7 +2685,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                                     moveClip(clip.id, snapped.coerceIn(0L, totalDuration - 1L))
                                                 }
                                             }
-                                            .background(if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
+                                            .background(if (selectedClipId == clip.id) Color(0xFF2563EB) else if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
                                         contentAlignment = androidx.compose.ui.Alignment.Center
                                     ) {
                                         if (widthFraction > 0.035f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -2699,12 +2716,26 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                     }
                                 }
                             }
+                            val playheadX = virtualWidth * (playheadMs.toFloat() / totalDuration).coerceIn(0f, 1f)
+                            Box(
+                                Modifier.offset(x = playheadX).width(2.dp).fillMaxHeight()
+                                    .background(Color(0xFFF87171))
+                            )
                         }
                     }
                 }
             }
         }
-        Text("Drag clips to move • 100 ms snap • Zoom up to 8x • source trim and speed affect clip length.", color = rulerColor, fontSize = 9.sp)
+        if (selectedClip != null) {
+            val selectedLength = kotlin.math.ceil((selectedClip.sourceEndMs - selectedClip.sourceStartMs).coerceAtLeast(1L).toDouble() / selectedClip.playbackSpeed).toLong()
+            Text(
+                "SELECTED • ${if (selectedClip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} • START ${SceneTimeline.formatDuration(selectedClip.startMs)} • LENGTH ${SceneTimeline.formatDuration(selectedLength)}",
+                color = Color(0xFF93C5FD), fontSize = 9.sp, fontWeight = FontWeight.Bold
+            )
+        } else {
+            Text("Tap a clip to select it. Use the playhead slider to move the timeline marker.", color = rulerColor, fontSize = 9.sp)
+        }
+        Text("Drag clips to move • 100 ms snap • Zoom up to 8x • trim and speed affect clip length.", color = rulerColor, fontSize = 9.sp)
     }
 }
 
