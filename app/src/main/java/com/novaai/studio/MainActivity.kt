@@ -163,10 +163,11 @@ private fun buildProjectExportTimeline(
         val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
         val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
         val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((fullDuration - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
-        if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
+        if (fullDuration <= start || sourceEnd <= sourceStart) timeline else {
             val playableMs = AudioLayerFadeSettings.timelineDurationMs(sourceStart, sourceEnd, clip.playbackSpeed)
             val fades = AudioLayerFadeSettings.fromRaw(clip.fadeInMs, clip.fadeOutMs, minOf(playableMs, fullDuration - start))
             timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = fades.fadeInMs, fadeOutMs = fades.fadeOutMs))
+        }
     }
     return soundEffects.fold(withAudioLayers) { timeline, effect ->
         val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
