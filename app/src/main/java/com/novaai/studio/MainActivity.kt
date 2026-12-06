@@ -221,11 +221,17 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
             }
         }
     }
-    val dynamicVersions = Regex("""(?m)(implementation|api|runtimeOnly|testImplementation)\\s*\\(?\\s*["'][^"']+:[^"']+:[^"']*\\+["']""")
+    val dynamicVersions = Regex("""(?m)(implementation|api|runtimeOnly|testImplementation)\s*\(?\s*["'][^"']+:[^"']+:[^"']*\+["']""")
     if (dynamicVersions.containsMatchIn(appBuild.orEmpty())) {
         report += "WARNING • A dynamic '+' dependency version was detected; pin a fixed version for reproducible builds."
     }
     val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
+    val secretPatterns = listOf(
+        Regex("""(?i)\bsk-[A-Za-z0-9_-]{20,}\b"""),
+        Regex("""(?i)(api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*["'][^"']{16,}["']""")
+    )
+    val exposedSecretCount = secretPatterns.sumOf { pattern -> pattern.findAll(allSource).count() }
+    if (exposedSecretCount > 0) report += "ERROR • Possible hard-coded credential(s) detected in source code ($exposedSecretCount match(es)); move secrets to secure configuration and rotate exposed keys."
     if (allSource.contains("TODO") || allSource.contains("FIXME")) report += "WARNING • TODO/FIXME markers remain in source files."
     if (allSource.contains("fun main(") && manifest != null) report += "INFO • A main() function was found; confirm the Android launcher Activity is also implemented."
     val unsafe = paths.filter { it.startsWith("/") || it.split('/').any { part -> part == ".." || part.isBlank() } }
