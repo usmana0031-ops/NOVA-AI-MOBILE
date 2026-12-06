@@ -180,7 +180,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         val targetSdk = Regex("""targetSdk(?:Version)?\s*[= ]\s*["']?(\d+)""").find(appBuild.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
         val componentBlocks = Regex(
             """(?is)<(activity|activity-alias|service|receiver|provider)\b[^>]*(?:/>|>.*?</\1\s*>)"""
-        ).findAll(manifest).map { it.value }
+        ).findAll(manifest).map { it.value }.toList()
         if (targetSdk != null && targetSdk >= 31) {
             val missingExported = componentBlocks.filter { component ->
                 Regex("""<intent-filter\b""", RegexOption.IGNORE_CASE).containsMatchIn(component) &&
