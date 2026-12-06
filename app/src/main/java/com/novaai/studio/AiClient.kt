@@ -23,6 +23,11 @@ object AiClient {
                 put("messages", org.json.JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content",
                         "You are NOVA AI, a professional film story writer and director. Create an original cinematic story plan in the user's language. Include a title, genre, logline, character list, and exactly $sceneCount detailed scenes. For every scene include continuity notes, visual direction, shot size and camera movement, character action, location, lighting, sound/music direction, and natural dialogue with speaker names. Every scene must advance the plot with distinct events and never repeat or cycle story beats. Keep character details consistent. Do not claim video has been generated."))
+                    history.takeLast(24).forEach { message ->
+                        if (message.role == "user" || message.role == "assistant") {
+                            put(JSONObject().put("role", message.role).put("content", message.content))
+                        }
+                    }
                     put(JSONObject().put("role", "user").put("content", prompt))
                 })
             }
@@ -42,7 +47,7 @@ object AiClient {
             connection.disconnect()
         }
     }
-    fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String, history: List<AssistantMessage> = emptyList()): String {
         require(prompt.isNotBlank()) { "Enter a task for NOVA first." }
         val endpoint = baseUrl.trim().trimEnd('/') +
             if (baseUrl.trim().endsWith("/chat/completions")) "" else "/chat/completions"
