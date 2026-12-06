@@ -202,6 +202,14 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         }
         report += if (validXml == xmlFiles.size) "PASS • All ${xmlFiles.size} XML file(s) are well-formed." else "WARNING • ${xmlFiles.size - validXml} of ${xmlFiles.size} XML file(s) need correction."
     }
+    xmlFiles.forEach { (path, content) ->
+        val declaredIds = Regex("""@\+id/([A-Za-z_][A-Za-z0-9_]*)""").findAll(content)
+            .map { it.groupValues[1] }.toList()
+        val duplicates = declaredIds.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        if (duplicates.isNotEmpty()) {
+            report += "WARNING • Duplicate view ID declaration(s) in $path: ${duplicates.take(8).joinToString()}."
+        }
+    }
     val resourceFiles = files.keys.filter { it.contains("/src/main/res/") }
     val invalidResourceNames = resourceFiles.filter { path ->
         val name = path.substringAfterLast('/').substringBeforeLast('.')
@@ -257,6 +265,10 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     if (unsafe.isNotEmpty()) report += "ERROR • Unsafe project paths detected: ${unsafe.size}."
     val totalBytes = files.values.sumOf { it.toByteArray(Charsets.UTF_8).size }
     report += "INFO • Source package size: ${totalBytes / 1024} KB across ${files.size} file(s)."
+    val errorCount = report.count { it.startsWith("ERROR •") }
+    val warningCount = report.count { it.startsWith("WARNING •") }
+    val passCount = report.count { it.startsWith("PASS •") }
+    report.add(0, "SUMMARY • $errorCount error(s), $warningCount warning(s), $passCount passed check(s).")
     report += "LIMITATION • This is static inspection only. It does not run Gradle, compile code, resolve dependencies, execute tests, or install an APK."
     return report
 }
