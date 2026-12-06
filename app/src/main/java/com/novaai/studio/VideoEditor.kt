@@ -224,7 +224,10 @@ object VideoEditor {
 
         val titleFiles = mutableListOf<File>()
         val transitionFiles = mutableListOf<File>()
+        var timelineDurationMs = 0L
         fun titleMedia(text: String): EditedMediaItem {
+            val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1000L
+            timelineDurationMs += titleDurationMs
             val file = File(context.cacheDir, "nova_title_${System.currentTimeMillis()}_${titleFiles.size}.png")
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -252,7 +255,7 @@ object VideoEditor {
             } finally {
                 bitmap.recycle()
             }
-            val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(titleDurationSeconds.coerceIn(2, 8) * 1000L).build()
+            val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(titleDurationMs).build()
             return EditedMediaItem.Builder(item).setFrameRate(30).setRemoveAudio(true).build()
         }
         val editedItems = mutableListOf<EditedMediaItem>()
@@ -275,6 +278,16 @@ object VideoEditor {
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
+            val actualSceneDurationMs = if (mime.startsWith("image/")) duration * 1000L else {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.takeIf { it > 0L }?.let { minOf(it, duration * 1000L) }
+                        ?: duration * 1000L
+                } catch (_: Exception) { duration * 1000L } finally { retriever.release() }
+            }
+            timelineDurationMs += actualSceneDurationMs
             val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
             val dialogue = sceneDialogues.getOrNull(index).orEmpty()
             if (burnInSubtitles && dialogue.isNotBlank()) {
@@ -289,6 +302,7 @@ object VideoEditor {
                 else -> 0L
             }
             if (pauseMs > 0L && index < sceneMedia.lastIndex) {
+                timelineDurationMs += pauseMs
                 val file = File(context.cacheDir, "nova_transition_${System.currentTimeMillis()}_${index}.png")
                 val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
@@ -305,20 +319,27 @@ object VideoEditor {
             }
         }
         if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
+        require(timelineDurationMs > 0L) { "The scene reel has no usable timeline duration." }
+        val audioClip = MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(0L)
+            .setEndPositionMs(timelineDurationMs)
+            .build()
         val sequences = mutableListOf(
             EditedMediaItemSequence.Builder(editedItems).build()
         )
         if (backgroundAudio != null) {
-            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(backgroundAudio))
-                .setRemoveVideo(true)
+            val audioItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
+            ).setRemoveVideo(true)
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
                 .build()
         }
         if (voiceoverAudio != null) {
-            val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(voiceoverAudio))
-                .setRemoveVideo(true)
+            val voiceItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
+            ).setRemoveVideo(true)
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
