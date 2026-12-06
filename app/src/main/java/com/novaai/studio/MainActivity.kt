@@ -614,6 +614,7 @@ private fun NovaAiApp() {
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
+    var pendingAgentPlan by remember { mutableStateOf<AgentTaskPlan?>(null) }
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
@@ -1810,6 +1811,85 @@ private fun NovaAiApp() {
                                         Divider(color = Color(0xFF344158))
                                         Text("NOVA RESPONSE", color = cyan, fontWeight = FontWeight.Bold)
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                assistantBusy = true
+                                                pendingAgentPlan = null
+                                                assistantStatus = "NOVA is preparing a restricted action proposal…"
+                                                scope.launch {
+                                                    try {
+                                                        val brief = assistantResult.take(24_000)
+                                                        val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
+                                                        val proposal = withContext(Dispatchers.IO) {
+                                                            AiClient.proposeStorySceneTask(endpoint, model, apiKey, brief, requestedScenes, heroName, heroDescription)
+                                                        }
+                                                        val registry = AgentToolRegistry.storyStudio { _, _, _, _ -> "Awaiting owner approval." }
+                                                        pendingAgentPlan = AgentTaskPlanParser.parse(
+                                                            proposal,
+                                                            assistantPrompt.ifBlank { "Create Story Studio scenes from NOVA's response" },
+                                                            java.util.UUID.randomUUID().toString(),
+                                                            registry
+                                                        )
+                                                        assistantStatus = "Action proposal ready. Review the step, then explicitly approve it."
+                                                    } catch (e: Exception) {
+                                                        assistantStatus = e.message ?: "Could not prepare a safe action proposal."
+                                                    } finally { assistantBusy = false }
+                                                }
+                                            },
+                                            enabled = assistantResult.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank() && allowPaid && !assistantBusy,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text(if (assistantBusy) "Preparing action…" else "Prepare owner-approved action plan") }
+                                        pendingAgentPlan?.let { proposedPlan ->
+                                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101D2D))) {
+                                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text("NOVA ACTION REVIEW", color = cyan, fontWeight = FontWeight.Bold)
+                                                    Text("Proposed action: ${proposedPlan.steps.size}", color = Color.White, fontSize = 12.sp)
+                                                    proposedPlan.steps.forEach { step ->
+                                                        Text("• ${step.title}", color = Color.White, fontSize = 13.sp)
+                                                        Text("Tool: ${step.tool.id} • Permission: ${step.tool.requiredPermissions.joinToString()}", color = muted, fontSize = 10.sp)
+                                                    }
+                                                    Text("No action runs until you approve. This proposal can only create editable Story Studio scenes.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                    Button(
+                                                        onClick = {
+                                                            try {
+                                                                val step = proposedPlan.steps.single()
+                                                                val registry = AgentToolRegistry.storyStudio { story, count, plannedHero, plannedDescription ->
+                                                                    prompt = story
+                                                                    prefs.edit().putString("last_prompt", story).apply()
+                                                                    applySceneEdit(createLocalPlan(story, count, plannedHero, plannedDescription))
+                                                                    selected = "Story Studio"
+                                                                    "Created $count editable scenes in Story Studio."
+                                                                }
+                                                                val approved = AgentTaskEngine.approvePlan(
+                                                                    proposedPlan,
+                                                                    setOf(AgentPermission.PROJECT_EDIT)
+                                                                )
+                                                                val approvedPlan = (approved as? AgentPolicyResult.Allowed)?.plan
+                                                                    ?: throw IllegalStateException((approved as AgentPolicyResult.Blocked).reason)
+                                                                val sensitive = AgentTaskEngine.approveSensitiveStep(approvedPlan, step.id)
+                                                                val sensitivePlan = (sensitive as? AgentPolicyResult.Allowed)?.plan
+                                                                    ?: throw IllegalStateException((sensitive as AgentPolicyResult.Blocked).reason)
+                                                                val authorization = AgentTaskEngine.authorizeNextStep(sensitivePlan)
+                                                                val runningPlan = (authorization as? AgentPolicyResult.Allowed)?.plan
+                                                                    ?: throw IllegalStateException((authorization as AgentPolicyResult.Blocked).reason)
+                                                                val result = registry.executeAuthorized(runningPlan, step.id)
+                                                                val completed = AgentTaskEngine.completeStep(runningPlan, step.id, result)
+                                                                pendingAgentPlan = (completed as? AgentPolicyResult.Allowed)?.plan
+                                                                    ?: throw IllegalStateException((completed as AgentPolicyResult.Blocked).reason)
+                                                                assistantStatus = result
+                                                            } catch (e: Exception) {
+                                                                assistantStatus = e.message ?: "Approved action could not be completed."
+                                                            }
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) { Text("Approve & create scenes") }
+                                                    TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
+                                                        Text("Reject proposal", color = Color(0xFFFCA5A5))
+                                                    }
+                                                }
+                                            }
+                                        }
                                         OutlinedButton(
                                             onClick = {
                                                 val brief = assistantResult.take(24_000)
