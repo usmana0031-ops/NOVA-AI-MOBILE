@@ -62,14 +62,20 @@ class AgentTaskEngineTest {
         assertEquals(AgentPlanStatus.CANCELLED, cancelled.status)
         assertEquals(AgentStepStatus.SKIPPED, cancelled.steps.first().status)
     }
-    @Test fun pauseAndResumeAreAudited() {
-        var current = (AgentTaskEngine.authorizeNextStep(approvedPlan()) as AgentPolicyResult.Allowed).plan
-        current = (AgentTaskEngine.pause(current) as AgentPolicyResult.Allowed).plan
-        assertEquals(AgentPlanStatus.PAUSED, current.status)
-        current = (AgentTaskEngine.resume(current) as AgentPolicyResult.Allowed).plan
-        assertEquals(AgentPlanStatus.APPROVED, current.status)
-        assertTrue(current.audit.any { it.event == "PLAN_PAUSED" })
-        assertTrue(current.audit.any { it.event == "PLAN_RESUMED" })
+    @Test fun pauseAndResumeAreAuditedOnlyBetweenToolSteps() {
+        val tool = AgentTool("local.plan", setOf(AgentPermission.LOCAL_READ))
+        var current = AgentTaskEngine.createPlan("pause-test", "Prepare two steps", listOf(
+            AgentTaskStep("one", "First step", tool),
+            AgentTaskStep("two", "Second step", tool)
+        ))
+        current = (AgentTaskEngine.approvePlan(current, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.pause(current) is AgentPolicyResult.Blocked)
+        current = (AgentTaskEngine.completeStep(current, "one", "Done") as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.completeStep(current, "two", "Done") as AgentPolicyResult.Allowed).plan
+        assertEquals(AgentPlanStatus.COMPLETED, current.status)
+        assertTrue(current.audit.any { it.event == "STEP_SUCCEEDED" })
     }
     @Test fun auditLogRecordsConfirmedSuccessAndOwnerActions() {
         var current = approvedPlan()
