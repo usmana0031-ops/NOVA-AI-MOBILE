@@ -73,7 +73,7 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
 }
 
 private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f)
-private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs)
+private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f)
 
 private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
     val array = JSONArray(raw ?: "[]")
@@ -83,13 +83,13 @@ private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
         val duration = p.optLong("durationMs")
         val track = runCatching { TimelineTrack.valueOf(p.optString("track")) }.getOrNull()
         if (duration <= 0L || track !in listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER)) null else
-            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optLong("sourceStartMs").coerceIn(0L, duration - 1L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("sourceEndMs", duration).coerceIn(p.optLong("sourceStartMs").coerceIn(0L, duration - 1L) + 1L, duration))
+            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optLong("sourceStartMs").coerceIn(0L, duration - 1L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("sourceEndMs", duration).coerceIn(p.optLong("sourceStartMs").coerceIn(0L, duration - 1L) + 1L, duration), p.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.25f, 4f))
     }.take(MultiTrackTimeline.MAX_CLIPS)
 }.getOrDefault(emptyList())
 
 private fun writeAudioLayers(items: List<AudioLayerClip>): String {
     val array = JSONArray()
-    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("track", p.track.name).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("sourceStartMs", p.sourceStartMs).put("sourceEndMs", p.sourceEndMs).put("gain", p.gain.toDouble())) }
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("track", p.track.name).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("sourceStartMs", p.sourceStartMs).put("sourceEndMs", p.sourceEndMs).put("gain", p.gain.toDouble()).put("playbackSpeed", p.playbackSpeed.toDouble())) }
     return array.toString()
 }
 
@@ -149,9 +149,9 @@ private fun buildProjectExportTimeline(
     return audioLayers.fold(base) { timeline, clip ->
         val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
         val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
-        val sourceEnd = minOf(clip.sourceEndMs, sourceStart + (fullDuration - start))
+        val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((fullDuration - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
         if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
-            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, gain = clip.gain))
+            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain))
     }
 }
 
@@ -1537,8 +1537,8 @@ private fun NovaAiApp() {
                                 val withAudioLayers = audioLayers.fold(baseEditorTimeline) { timeline, clip ->
                                     val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
                                     val start = clip.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
-                                    val sourceEnd = minOf(clip.sourceEndMs, sourceStart + (estimatedRuntimeMs - start))
-                                    if (sourceEnd <= sourceStart || estimatedRuntimeMs <= start) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, gain = clip.gain))
+                                    val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((estimatedRuntimeMs - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
+                                    if (sourceEnd <= sourceStart || estimatedRuntimeMs <= start) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain))
                                 }
                                 soundEffects.fold(withAudioLayers) { timeline, effect ->
                                     val start = effect.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
@@ -1767,13 +1767,15 @@ private fun NovaAiApp() {
                                                 Slider(value = clip.sourceStartMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceStartMs = v.toLong().coerceIn(0L, clip.sourceEndMs - 1L)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..(clip.sourceEndMs - 1L).coerceAtLeast(1L).toFloat())
                                                 Text("SOURCE OUT • ${SceneTimeline.formatDuration(clip.sourceEndMs)}", color = muted, fontSize = 10.sp)
                                                 Slider(value = clip.sourceEndMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceEndMs = v.toLong().coerceIn(clip.sourceStartMs + 1L, clip.durationMs)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = (clip.sourceStartMs + 1L).toFloat()..clip.durationMs.coerceAtLeast(clip.sourceStartMs + 1L).toFloat())
+                                                Text("PLAYBACK SPEED • ${"%.2f".format(clip.playbackSpeed)}x", color = Color(0xFF93C5FD), fontSize = 10.sp)
+                                                Slider(value = clip.playbackSpeed, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(playbackSpeed = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0.25f..4f)
                                                 Text("GAIN • ${(clip.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
                                                 Slider(value = clip.gain, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(gain = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..2f)
                                                 OutlinedButton(onClick = {
                                                     val splitSource = clip.sourceStartMs + (clip.sourceEndMs - clip.sourceStartMs) / 2L
                                                     val splitOffset = splitSource - clip.sourceStartMs
                                                     if (splitSource > clip.sourceStartMs && splitSource < clip.sourceEndMs && audioLayers.size < MultiTrackTimeline.MAX_CLIPS) {
-                                                        val right = clip.copy(id = "${clip.id}_split_${System.currentTimeMillis()}", startMs = clip.startMs + splitOffset, sourceStartMs = splitSource)
+                                                        val right = clip.copy(id = "${clip.id}_split_${System.currentTimeMillis()}", startMs = clip.startMs + (splitOffset / clip.playbackSpeed).toLong(), sourceStartMs = splitSource)
                                                         audioLayers = audioLayers.flatMap { if (it.id == clip.id) listOf(it.copy(sourceEndMs = splitSource), right) else listOf(it) }
                                                         prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
                                                         audioLayerNotice = "Clip split into two continuous audio segments."
