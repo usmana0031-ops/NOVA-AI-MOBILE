@@ -1523,6 +1523,69 @@ private fun NovaAiApp() {
                                                           modifier = Modifier.weight(1f)
                                                       ) { Text("＋ Duplicate") }
                                                  }
+                                                 val sourceRange = runCatching {
+                                                     SceneSourceRange(
+                                                         scene.clipStartMs,
+                                                         scene.clipEndMs ?: Math.addExact(
+                                                             scene.clipStartMs,
+                                                             scene.durationSeconds.coerceIn(2, 20) * 1_000L
+                                                         )
+                                                     )
+                                                 }.getOrNull()
+                                                 if (sourceRange != null) {
+                                                     Text(
+                                                         "SOURCE TRIM • ${SceneTimeline.formatDuration(sourceRange.startMs)} – ${SceneTimeline.formatDuration(sourceRange.endMs)}",
+                                                         color = muted,
+                                                         fontSize = 10.sp
+                                                     )
+                                                     Row(
+                                                         Modifier.fillMaxWidth(),
+                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                     ) {
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 runCatching {
+                                                                     val trimmed = SceneSourceTrim.trimStart(sourceRange)
+                                                                     applySceneEdit(plan.mapIndexed { index, item ->
+                                                                         if (index == sourceIndex) item.copy(
+                                                                             clipStartMs = trimmed.startMs,
+                                                                             clipEndMs = trimmed.endMs
+                                                                         ) else item
+                                                                     })
+                                                                     projectNotice = "Trimmed 0.5 seconds from the start of ${scene.title}."
+                                                                 }.onFailure { projectNotice = it.message ?: "Could not trim scene start." }
+                                                             },
+                                                             enabled = sourceRange.durationMs > SceneSourceTrim.MIN_CLIP_DURATION_MS,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Trim start") }
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 runCatching {
+                                                                     val trimmed = SceneSourceTrim.trimEnd(sourceRange)
+                                                                     applySceneEdit(plan.mapIndexed { index, item ->
+                                                                         if (index == sourceIndex) item.copy(
+                                                                             clipStartMs = trimmed.startMs,
+                                                                             clipEndMs = trimmed.endMs
+                                                                         ) else item
+                                                                     })
+                                                                     projectNotice = "Trimmed 0.5 seconds from the end of ${scene.title}."
+                                                                 }.onFailure { projectNotice = it.message ?: "Could not trim scene end." }
+                                                             },
+                                                             enabled = sourceRange.durationMs > SceneSourceTrim.MIN_CLIP_DURATION_MS,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Trim end") }
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 applySceneEdit(plan.mapIndexed { index, item ->
+                                                                     if (index == sourceIndex) item.copy(clipStartMs = 0L, clipEndMs = null) else item
+                                                                 })
+                                                                 projectNotice = "Source trim reset for ${scene.title}."
+                                                             },
+                                                             enabled = scene.clipStartMs != 0L || scene.clipEndMs != null,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Reset") }
+                                                     }
+                                                 }
                                                  val transitionMs = SceneTimeline.transitionPauseDurationMs(scene.transitionAfter)
                                                  if (slot.sceneIndex < sceneSlots.lastIndex && transitionMs > 0L) {
                                                      Text(
