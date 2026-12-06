@@ -95,7 +95,8 @@ object VideoEditor {
         openingTitle: String = "",
         endingTitle: String = "",
         titleDurationSeconds: Int = 3,
-        voiceoverAudio: Uri? = null
+        voiceoverAudio: Uri? = null,
+        sceneDurationsSeconds: List<Int> = emptyList()
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val titleFiles = mutableListOf<File>()
@@ -127,11 +128,12 @@ object VideoEditor {
         }
         val editedItems = mutableListOf<EditedMediaItem>()
         if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
-        editedItems += sceneMedia.map { uri ->
+        editedItems += sceneMedia.mapIndexed { index, uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
+            val duration = sceneDurationsSeconds.getOrNull(index)?.coerceIn(2, 20) ?: imageDurationSeconds.coerceIn(2, 20)
             val mediaItem = if (mime.startsWith("image/")) {
                 MediaItem.Builder().setUri(uri)
-                    .setImageDurationMs(imageDurationSeconds.coerceIn(2, 20) * 1000L).build()
+                    .setImageDurationMs(duration * 1000L).build()
             } else {
                 MediaItem.Builder().setUri(uri).build()
             }
