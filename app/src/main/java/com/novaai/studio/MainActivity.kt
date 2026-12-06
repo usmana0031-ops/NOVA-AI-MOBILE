@@ -75,7 +75,7 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
     return (end - scene.clipStartMs).coerceIn(1L, requested)
 }
 
-private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f)
+private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 
 private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
@@ -102,13 +102,13 @@ private fun readSoundEffects(raw: String?): List<SoundEffectClip> = runCatching 
         val p = array.getJSONObject(i)
         val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val duration = p.optLong("durationMs")
-        if (duration <= 0L) null else SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f))
+        if (duration <= 0L) null else SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("fadeInMs").coerceIn(0L, 60_000L), p.optLong("fadeOutMs").coerceIn(0L, 60_000L))
     }.take(MultiTrackTimeline.MAX_CLIPS)
 }.getOrDefault(emptyList())
 
 private fun writeSoundEffects(items: List<SoundEffectClip>): String {
     val array = JSONArray()
-    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("gain", p.gain.toDouble())) }
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("gain", p.gain.toDouble()).put("fadeInMs", p.fadeInMs).put("fadeOutMs", p.fadeOutMs)) }
     return array.toString()
 }
 
@@ -161,7 +161,7 @@ private fun buildProjectExportTimeline(
         val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
         val sourceEnd = minOf(effect.durationMs, (fullDuration - start).coerceAtLeast(0L))
         if (fullDuration <= start || sourceEnd <= 0L) timeline else
-            timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain))
+            timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain, fadeInMs = effect.fadeInMs.coerceAtMost(sourceEnd), fadeOutMs = effect.fadeOutMs.coerceAtMost(sourceEnd)))
     }
 }
 
@@ -1557,7 +1557,7 @@ private fun NovaAiApp() {
                                 soundEffects.fold(withAudioLayers) { timeline, effect ->
                                     val start = effect.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
                                     val sourceEnd = minOf(effect.durationMs, (estimatedRuntimeMs - start).coerceAtLeast(0L))
-                                    if (sourceEnd <= 0L) timeline else timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain))
+                                    if (sourceEnd <= 0L) timeline else timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain, fadeInMs = effect.fadeInMs.coerceAtMost(sourceEnd), fadeOutMs = effect.fadeOutMs.coerceAtMost(sourceEnd)))
                                 }
                             }.getOrDefault(baseEditorTimeline)
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
@@ -1894,6 +1894,10 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 Slider(value = effect.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
                                                 Text("VOLUME • ${(effect.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
                                                 Slider(value = effect.gain, onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(gain = v) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..2f)
+                                                Text("FADE IN • \${(effect.fadeInMs / 100) / 10f}s", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.fadeInMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(fadeInMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..5_000f)
+                                                Text("FADE OUT • \${(effect.fadeOutMs / 100) / 10f}s", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.fadeOutMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(fadeOutMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..5_000f)
                                             }
                                         }
                                     }
