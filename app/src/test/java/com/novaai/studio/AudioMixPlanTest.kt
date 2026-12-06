@@ -30,6 +30,19 @@ class AudioMixPlanTest {
         assertEquals(0.2f, plan.clipsOn(TimelineTrack.MUSIC).first().gain)
     }
 
+    @Test fun exportsMultipleSoundEffectsAtIndependentPositionsAndLevels() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            clip("impact", TimelineTrack.SOUND_EFFECT, 1_200L, 2_000L, 0.85f),
+            clip("whoosh", TimelineTrack.SOUND_EFFECT, 3_500L, 4_100L, 0.55f),
+            clip("ambience", TimelineTrack.SOUND_EFFECT, 3_800L, 6_000L, 0.25f)
+        )), 6_000L)
+        val effects = plan.clipsOn(TimelineTrack.SOUND_EFFECT)
+        assertEquals(listOf("impact", "whoosh", "ambience"), effects.map { it.id })
+        assertEquals(listOf(1_200L, 3_500L, 3_800L), effects.map { it.timelineStartMs })
+        assertEquals(listOf(0.85f, 0.55f, 0.25f), effects.map { it.gain })
+        assertTrue(plan.hasOverlap(TimelineTrack.SOUND_EFFECT))
+    }
+
     @Test fun detectsOverlappingClipsOnSameTrack() {
         val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
             clip("music-a", TimelineTrack.MUSIC, 0L, 5_000L),
