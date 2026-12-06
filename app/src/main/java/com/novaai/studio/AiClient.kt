@@ -29,7 +29,7 @@ object AiClient {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream.bufferedReader().use { it.readText() }
+            val response = stream.bufferedReader().use { readBoundedText(it, if (status in 200..299) 8 * 1024 * 1024 else 64 * 1024) }
             if (status !in 200..299) {
                 val detail = try { JSONObject(response).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
                 throw IllegalStateException("AI server error ($status): ${detail?.takeIf { it.isNotBlank() } ?: response.take(300)}")
@@ -72,7 +72,7 @@ object AiClient {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream.bufferedReader().use { it.readText() }
+            val response = stream.bufferedReader().use { readBoundedText(it, if (status in 200..299) 4 * 1024 * 1024 else 64 * 1024) }
             if (status !in 200..299) throw IllegalStateException("AI server error ($status): $response")
             return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                 ?.optString("content")?.takeIf { it.isNotBlank() }
@@ -92,7 +92,7 @@ object AiClient {
         try {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream.bufferedReader().use { it.readText() }
+            val response = stream.bufferedReader().use { readBoundedText(it, if (status in 200..299) 1024 * 1024 else 64 * 1024) }
             if (status !in 200..299) throw IllegalStateException("Model discovery failed ($status): ${response.take(220)}")
             val data = JSONObject(response).optJSONArray("data")
                 ?: throw IllegalStateException("Provider did not return a compatible model list.")
