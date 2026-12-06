@@ -19,7 +19,8 @@ internal data class AgentTaskStep(
     val tool: AgentTool,
     val status: AgentStepStatus = AgentStepStatus.WAITING,
     val result: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val arguments: Map<String, String> = emptyMap()
 ) {
     init {
         require(id.isNotBlank()) { "Step id cannot be blank." }
