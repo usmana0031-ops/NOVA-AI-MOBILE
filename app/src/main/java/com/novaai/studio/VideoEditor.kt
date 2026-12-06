@@ -480,7 +480,6 @@ object VideoEditor {
                 .build()
 
             val audioSequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
-                .experimentalSetForceAudioTrack(true)
             if (clip.timelineStartMs > 0L) audioSequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
             audioSequence.addItem(audioItem)
             val remainingMs = timelineDurationMs - clip.timelineEndMs
