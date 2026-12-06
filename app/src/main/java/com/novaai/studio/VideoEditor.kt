@@ -330,10 +330,24 @@ object VideoEditor {
             }
             withContext(Dispatchers.IO) {
                 currentCoroutineContext().ensureActive()
-                context.contentResolver.openOutputStream(output, "w")?.use { destination ->
-                    tempFile.inputStream().use { source -> source.copyTo(destination) }
-                    destination.flush()
+                val expectedBytes = tempFile.length()
+                val copiedBytes = context.contentResolver.openOutputStream(output, "w")?.use { destination ->
+                    tempFile.inputStream().use { source ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            destination.write(buffer, 0, count)
+                            total += count
+                        }
+                        total
+                    }.also { destination.flush() }
                 } ?: throw IllegalStateException("Could not open the selected MP4 destination.")
+                check(copiedBytes == expectedBytes) {
+                    "MP4 copy was incomplete ($copiedBytes of $expectedBytes bytes). Please export again."
+                }
             }
         } finally {
             tempFile.delete()
