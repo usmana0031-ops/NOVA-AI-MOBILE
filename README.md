@@ -31,7 +31,7 @@ This repository is an actively developed Android application. A successful GitHu
 ## Current limitations
 
 - AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage. A provider must be selected/configured and any cloud upload/paid usage must be explicitly approved by the owner.
-- The current timeline is a scene-based editor with separate video/music/voice-over layer previews; true drag-and-drop multi-track clip placement, split/razor editing, clip-level speed controls, keyframes and advanced transitions remain future work.
+- The current timeline is scene-based with separate video/music/voice-over layer previews. Video scenes can be split at the midpoint into two persistent source-time ranges and both segments are respected during MP4 export. True drag-and-drop multi-track clip placement, free-position razor editing, clip-level speed controls, keyframes and advanced transitions remain future work.
 - Audio fade envelopes, waveform rendering and per-clip audio automation are not yet implemented.
 - Video crop supports independent edge insets and centered aspect-ratio presets; a live crop preview is not yet implemented.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
