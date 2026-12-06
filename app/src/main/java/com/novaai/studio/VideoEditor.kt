@@ -291,7 +291,11 @@ object VideoEditor {
         musicFadeOutSeconds: Float = 2f,
         voiceFadeInSeconds: Float = 0.15f,
         voiceFadeOutSeconds: Float = 0.35f,
-        editorTimeline: MultiTrackTimeline? = null
+        editorTimeline: MultiTrackTimeline? = null,
+        automaticDuckingEnabled: Boolean = true,
+        duckingGain: Float = 0.35f,
+        duckingAttackMs: Long = 120L,
+        duckingReleaseMs: Long = 280L
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val timelineVideoClips = editorTimeline?.clipsOn(TimelineTrack.VIDEO)
@@ -449,7 +453,12 @@ object VideoEditor {
             ?.map { it.timelineStartMs to it.timelineEndMs }
             .orEmpty()
             .ifEmpty { if (audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER).isNullOrEmpty() && voiceoverAudio != null) listOf(0L to timelineDurationMs) else emptyList() }
-        val musicDucking = AudioDuckingEnvelope(voiceoverWindows)
+        val musicDucking = if (automaticDuckingEnabled) AudioDuckingEnvelope(
+            voiceoverWindows,
+            duckGain = duckingGain.coerceIn(0f, 1f),
+            attackMs = duckingAttackMs.coerceAtLeast(0L),
+            releaseMs = duckingReleaseMs.coerceAtLeast(0L)
+        ) else null
         audioMixPlan?.clips?.forEachIndexed { index, clip ->
             val sourceUri = Uri.parse(clip.sourceUri)
             verifyReadableSource(sourceUri, "Audio clip ${index + 1}", listOf("audio/"))
