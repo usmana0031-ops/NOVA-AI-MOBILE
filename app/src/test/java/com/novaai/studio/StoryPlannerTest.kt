@@ -47,4 +47,11 @@ class StoryPlannerRegressionTest {
         assertEquals(6, shots.toSet().size)
         assertEquals(shots[0], StoryPlanner.cameraShotFor(6).framing)
     }
+
+    @Test fun longStoriesAreSplitIntoLabeledPartsAndPromptWhitespaceIsTrimmed() {
+        val scenes = StoryPlanner.create("  A storm over the valley.  ", 24)
+        assertTrue(scenes.first().visual.contains("A storm over the valley"))
+        assertTrue(scenes[12].title.contains("PART 2"))
+        assertTrue(scenes.last().title.contains("PART 2"))
+    }
 }
