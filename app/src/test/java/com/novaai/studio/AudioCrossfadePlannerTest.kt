@@ -73,4 +73,34 @@ class AudioCrossfadePlannerTest {
         assertEquals(900L, result.first { it.id == "short-a" }.fadeOutMs)
         assertEquals(900L, result.first { it.id == "long-b" }.fadeInMs)
     }
+
+    @Test fun containedOverlayDoesNotFadeOutTheLongerBackgroundClip() {
+        val result = AudioCrossfadePlanner.apply(listOf(
+            clip("background", TimelineTrack.MUSIC, 0L, 10_000L),
+            clip("overlay", TimelineTrack.MUSIC, 4_000L, 6_000L)
+        ))
+        assertEquals(0L, result.first { it.id == "background" }.fadeOutMs)
+        assertEquals(0L, result.first { it.id == "overlay" }.fadeInMs)
+    }
+
+    @Test fun laterHandoffIsFoundEvenWhenAnEarlierOverlayIsNested() {
+        val result = AudioCrossfadePlanner.apply(listOf(
+            clip("background", TimelineTrack.MUSIC, 0L, 10_000L),
+            clip("overlay", TimelineTrack.MUSIC, 2_000L, 3_000L),
+            clip("replacement", TimelineTrack.MUSIC, 7_000L, 12_000L)
+        ))
+        assertEquals(3_000L, result.first { it.id == "background" }.fadeOutMs)
+        assertEquals(3_000L, result.first { it.id == "replacement" }.fadeInMs)
+        assertEquals(0L, result.first { it.id == "overlay" }.fadeInMs)
+        assertEquals(0L, result.first { it.id == "overlay" }.fadeOutMs)
+    }
+
+    @Test fun sameStartClipsDoNotCreateAnArtificialCrossfade() {
+        val result = AudioCrossfadePlanner.apply(listOf(
+            clip("a", TimelineTrack.VOICEOVER, 1_000L, 5_000L),
+            clip("b", TimelineTrack.VOICEOVER, 1_000L, 7_000L)
+        ))
+        assertEquals(0L, result.first { it.id == "a" }.fadeOutMs)
+        assertEquals(0L, result.first { it.id == "b" }.fadeInMs)
+    }
 }
