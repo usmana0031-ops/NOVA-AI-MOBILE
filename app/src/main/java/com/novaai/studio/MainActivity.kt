@@ -669,30 +669,65 @@ private fun NovaAiApp() {
     val voiceExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { outputUri ->
         val exportText = voiceText.ifBlank { plan.joinToString("\n\n") { scene -> "${scene.title}. ${scene.dialogue}" } }.ifBlank { aiResult }
         val speechText = VoiceoverPlanner.speechText(exportText)
-        if (outputUri != null && speechText.isNotBlank() && ttsReady) {
-            val outputFile = File(context.cacheDir, "nova_voice_${System.currentTimeMillis()}.wav")
-            val utteranceId = "nova_export_${System.currentTimeMillis()}"
-            voiceStatus = "Rendering voice-over audio…"
+        val voiceLines = CharacterVoicePlanner.build(speechText, characterVoiceAssignments, selectedVoiceName)
+        if (outputUri != null && voiceLines.isNotEmpty() && ttsReady) {
+            val exportId = System.currentTimeMillis()
+            val segmentFiles = voiceLines.indices.map { index -> File(context.cacheDir, "nova_voice_${exportId}_${index}.wav") }
+            val utteranceIds = voiceLines.indices.map { index -> "nova_voice_${exportId}_${index}" }
+            val defaultVoice = tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }
+            var nextSegment = 0
+            voiceStatus = "Rendering ${voiceLines.size} character voice segment(s)…"
+            fun renderSegment(index: Int) {
+                val line = voiceLines[index]
+                val selectedVoice = tts.voices.orEmpty().firstOrNull { it.name == line.voiceName } ?: defaultVoice
+                if (selectedVoice != null) {
+                    tts.voice = selectedVoice
+                    tts.language = selectedVoice.locale
+                } else {
+                    tts.language = tts.availableLanguages.orEmpty().firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
+                }
+                val result = tts.synthesizeToFile(line.text, android.os.Bundle(), segmentFiles[index], utteranceIds[index])
+                if (result == TextToSpeech.ERROR) {
+                    segmentFiles.forEach { it.delete() }
+                    voiceStatus = "TTS could not render segment ${index + 1}. Check that the selected character voices are installed."
+                }
+            }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { }
                 override fun onDone(id: String?) {
-                    if (id == utteranceId) scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                context.contentResolver.openOutputStream(outputUri)?.use { target -> outputFile.inputStream().use { source -> source.copyTo(target) } }
-                                    ?: throw IllegalStateException("Could not open the selected audio destination.")
-                                outputFile.delete()
+                    if (id == utteranceIds.getOrNull(nextSegment)) {
+                        nextSegment += 1
+                        if (nextSegment < voiceLines.size) {
+                            renderSegment(nextSegment)
+                        } else {
+                            scope.launch {
+                                val mergedFile = File(context.cacheDir, "nova_voice_${exportId}_merged.wav")
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        PcmWavMerger.merge(segmentFiles, mergedFile)
+                                        context.contentResolver.openOutputStream(outputUri)?.use { target ->
+                                            mergedFile.inputStream().use { source -> source.copyTo(target) }
+                                        } ?: throw IllegalStateException("Could not open the selected audio destination.")
+                                    }
+                                    voiceStatus = "Multi-character voice-over WAV exported successfully (${voiceLines.size} segments)."
+                                } catch (e: Exception) {
+                                    voiceStatus = e.message ?: "Combined voice-over export failed. Try a compatible installed TTS voice."
+                                } finally {
+                                    segmentFiles.forEach { it.delete() }
+                                    mergedFile.delete()
+                                }
                             }
-                            voiceStatus = "Voice-over WAV exported successfully."
-                        } catch (e: Exception) { voiceStatus = e.message ?: "Audio export failed." }
+                        }
                     }
                 }
-                override fun onError(id: String?) { if (id == utteranceId) { outputFile.delete(); voiceStatus = "TTS could not render audio. Try another installed voice." } }
+                override fun onError(id: String?) {
+                    if (id in utteranceIds) {
+                        segmentFiles.forEach { it.delete() }
+                        voiceStatus = "A character voice segment could not be rendered. Check the installed voice languages."
+                    }
+                }
             })
-            val chosenLocale = tts.availableLanguages.orEmpty().firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
-            tts.language = chosenLocale
-            tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
-            if (tts.synthesizeToFile(speechText, android.os.Bundle(), outputFile, utteranceId) == TextToSpeech.ERROR) { outputFile.delete(); voiceStatus = "Audio rendering could not start." }
+            renderSegment(0)
         } else voiceStatus = "Enter dialogue or generate a story, then select an installed voice."
     }
     val assistantExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { outputUri ->
@@ -1739,7 +1774,7 @@ private fun NovaAiApp() {
                                     OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
                                     OutlinedButton(onClick = { voiceExportLauncher.launch("NOVA_voiceover.wav") }, enabled = ttsReady && (voiceText.isNotBlank() || plan.isNotEmpty() || aiResult.isNotBlank()), modifier = Modifier.fillMaxWidth()) { Text("Export voice-over as WAV") }
                                     Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
-                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. WAV voice-over export uses the selected installed Android voice. Character-wise playback uses the installed Android voices selected above; WAV export currently uses the single selected default voice.", color = muted, fontSize = 12.sp)
+                                    Text("Uses Android speech recognition and installed on-device text-to-speech voices. Character-wise playback and WAV export apply each speaker's selected voice; combined WAV export requires compatible PCM 16-bit output from the installed TTS engine.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
