@@ -52,7 +52,6 @@ internal object AudioWaveformExtractor {
                 require(sampleRate > 0 && channels > 0) { "The audio format is invalid." }
                 var pcmEncoding = 2
                 var decodedFrames = 0L
-                var outputFormatSeen = false
                 var idleLoops = 0
 
                 while (!outputEnded && idleLoops < 20_000) {
@@ -97,7 +96,7 @@ internal object AudioWaveformExtractor {
                                         framePeak = max(framePeak, value)
                                     }
                                     val timeUs = outputInfo.presentationTimeUs +
-                                        decodedFrames * 1_000_000L / sampleRate
+                                        frame * 1_000_000L / sampleRate
                                     val bucket = min(barCount - 1,
                                         (timeUs.coerceAtLeast(0L).toDouble() / durationUs * barCount).toInt())
                                     peaks[bucket] = max(peaks[bucket], framePeak.coerceIn(0f, 1f))
@@ -115,7 +114,6 @@ internal object AudioWaveformExtractor {
                             pcmEncoding = if (decodedFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                                 decodedFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             } else 2
-                            outputFormatSeen = true
                             madeProgress = true
                         }
                     }
