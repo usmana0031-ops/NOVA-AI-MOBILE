@@ -21,7 +21,7 @@ internal object AiMediaClient {
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
         try {
-            val body = JSONObject().put("model", model).put("prompt", prompt).put("size", size).put("n", 1).put("response_format", "b64_json")
+            val body = JSONObject().put("model", model).put("prompt", prompt).put("size", size).put("n", 1)
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
