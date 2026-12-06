@@ -1026,7 +1026,15 @@ private fun NovaAiApp() {
                                     Text("SUBTITLE POSITION • ${subtitleBottomPadding.toInt()} px from bottom", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Slider(value = subtitleBottomPadding, onValueChange = { subtitleBottomPadding = it; prefs.edit().putFloat("subtitle_bottom_padding", it).apply() }, valueRange = 8f..56f)
                                     Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
-                                    Text(sceneReelStatus, color = if (sceneReelStatus.contains("exported") || sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    if (sceneReelBusy) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
+                                        Text("Please keep NOVA open while the MP4 is being composed and saved.", color = muted, fontSize = 11.sp)
+                                    }
+                                    Text(sceneReelStatus, color = when {
+                                        sceneReelStatus.contains("exported", true) || sceneReelStatus.contains("successfully", true) -> Color(0xFF86EFAC)
+                                        sceneReelStatus.contains("failed", true) || sceneReelStatus.contains("could not", true) || sceneReelStatus.contains("error", true) -> Color(0xFFFCA5A5)
+                                        else -> Color(0xFFFFD166)
+                                    }, fontSize = 12.sp)
 
                                     OutlinedButton(onClick = { videoPickerLauncher.launch("video/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (videoUri == null) "Choose video" else "Choose another video") }
                                     Text(if (videoUri == null) "No source video selected" else "Source video selected", color = cyan, fontSize = 12.sp)
@@ -1035,7 +1043,15 @@ private fun NovaAiApp() {
                                         OutlinedTextField(value = endSeconds, onValueChange = { endSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("End (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     }
                                     Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && (endSeconds.toLongOrNull() ?: 0L) > (startSeconds.toLongOrNull() ?: 0L) && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
-                                    Text(videoStatus, color = if (videoStatus.contains("completed")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    if (videoBusy) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
+                                        Text("Copying the selected video range. Please wait…", color = muted, fontSize = 11.sp)
+                                    }
+                                    Text(videoStatus, color = when {
+                                        videoStatus.contains("completed", true) -> Color(0xFF86EFAC)
+                                        videoStatus.contains("failed", true) || videoStatus.contains("could not", true) || videoStatus.contains("error", true) -> Color(0xFFFCA5A5)
+                                        else -> Color(0xFFFFD166)
+                                    }, fontSize = 12.sp)
                                 }
                             }
                         }
