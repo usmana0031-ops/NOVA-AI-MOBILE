@@ -9,8 +9,11 @@ import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.io.File
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -104,6 +107,42 @@ private fun checkAssistantBundle(response: String): BundleCheck {
     return BundleCheck(matches.size.coerceAtLeast(if (response.isNotBlank() && matches.isEmpty()) 1 else 0), errors.distinct(), warnings.distinct())
 }
 
+
+
+private fun readProjectZip(input: InputStream): Map<String, String> {
+    val files = linkedMapOf<String, String>()
+    var totalBytes = 0L
+    ZipInputStream(input).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            if (!entry.isDirectory) {
+                val path = entry.name.replace('\\\\', '/')
+                val parts = path.split('/')
+                require(path.isNotBlank() && !path.startsWith("/") &&
+                    !path.matches(Regex("^[A-Za-z]:.*")) &&
+                    parts.none { it.isBlank() || it == "." || it == ".." } &&
+                    path.length <= 180) { "Unsafe ZIP entry rejected: $path" }
+                require(!files.containsKey(path)) { "Duplicate ZIP entry: $path" }
+                require(files.size < 50) { "Project ZIP exceeds the 50-file limit." }
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = zip.read(buffer)
+                    if (count < 0) break
+                    totalBytes += count
+                    require(totalBytes <= 2_000_000L) { "Project ZIP expands beyond the 2 MB safety limit." }
+                    output.write(buffer, 0, count)
+                }
+                val content = output.toByteArray().toString(Charsets.UTF_8)
+                files[path] = content
+            }
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+    }
+    require(files.isNotEmpty()) { "The selected ZIP contains no files." }
+    return files
+}
 
 private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     val report = mutableListOf<String>()
@@ -307,6 +346,29 @@ private fun NovaAiApp() {
         onDispose { tts.stop(); tts.shutdown() }
     }
     val scope = rememberCoroutineScope()
+
+    var projectImportBusy by remember { mutableStateOf(false) }
+    val projectZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            projectImportBusy = true
+            codeLabNotice = "Importing and checking project ZIP…"
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { readProjectZip(it) }
+                            ?: throw IllegalStateException("Could not open the selected ZIP file.")
+                    }
+                    codeLabFiles = imported
+                    codeLabSelectedPath = imported.keys.firstOrNull().orEmpty()
+                    prefs.edit().putString("code_lab_files", JSONObject(imported).toString()).apply()
+                    buildReport = emptyList()
+                    codeLabNotice = "Imported ${imported.size} file(s). Workspace saved on this phone."
+                } catch (e: Exception) {
+                    codeLabNotice = e.message ?: "Project ZIP import failed."
+                } finally { projectImportBusy = false }
+            }
+        }
+    }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var startSeconds by rememberSaveable { mutableStateOf("0") }
     var endSeconds by rememberSaveable { mutableStateOf("15") }
@@ -560,6 +622,12 @@ private fun NovaAiApp() {
                                     Text("Android project diagnostics", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     Text("Inspect the files currently open in Code Lab before sending the project to a real build environment.", color = muted, fontSize = 12.sp)
                                     Text("Workspace: ${codeLabFiles.size} file(s)", color = cyan, fontWeight = FontWeight.SemiBold)
+
+                                    OutlinedButton(onClick = { projectZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, enabled = !projectImportBusy, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (projectImportBusy) "Importing project ZIP…" else "Import Android project ZIP")
+                                    }
+                                    Text("ZIP import is limited to 50 files and 2 MB expanded text. Unsafe paths, duplicate entries and oversized archives are rejected.", color = muted, fontSize = 11.sp)
+                                    Text(codeLabNotice, color = cyan, fontSize = 11.sp)
                                     Button(onClick = { buildReport = inspectAndroidProject(codeLabFiles) }, enabled = codeLabFiles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Run project diagnostics") }
                                     if (buildReport.isNotEmpty()) {
                                         Divider(color = Color(0xFF344158))
