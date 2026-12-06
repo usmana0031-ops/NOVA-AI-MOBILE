@@ -1667,7 +1667,6 @@ private fun NovaAiApp() {
                             }
                         }
                         item { Text("Reference images can be selected and saved with character profiles. Image generation currently uses text prompts only; sending an existing reference image to a vision/image model for identity matching is not yet supported.", color = muted, fontSize = 12.sp) }
-                    }
                     item { if (confirmImageGeneration) {
                         AlertDialog(
                             onDismissRequest = { if (!imageBusy) confirmImageGeneration = false },
@@ -1719,6 +1718,7 @@ private fun NovaAiApp() {
                             dismissButton = { TextButton(onClick = { confirmImageGeneration = false }) { Text("Cancel") } }
                         )
                     } }
+                    }
                     "Voice" -> {
                         item {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
