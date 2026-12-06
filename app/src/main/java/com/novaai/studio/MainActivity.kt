@@ -1329,49 +1329,8 @@ private fun NovaAiApp() {
 }
 
 private fun createLocalPlan(rawPrompt: String, requestedCount: Int = 20): List<ScenePlan> {
-    val idea = rawPrompt.trim().removeSuffix(".").ifBlank { "an unexpected adventure" }
-    val storyBeats = listOf(
-        ScenePlan(
-            "SCENE 1 — THE OPENING",
-            "Establish the world of $idea. Use a cinematic wide shot, introduce the lead character, and visually hint at the central mystery.",
-            "Show the lead character in their ordinary world. A specific sign connected to '$idea' interrupts the routine and creates the first question.",
-            "Narrator: It began with one moment that would change everything.\nHero: Something about this does not feel right."
-        ),
-        ScenePlan(
-            "SCENE 2 — THE DISCOVERY",
-            "Follow the same character as they investigate '$idea'. Show a meaningful clue or encounter that directly grows out of the opening event.",
-            "The hero follows the clue, learns what is at stake, and makes a clear decision to pursue the mystery instead of walking away.",
-            "Hero: This is connected to what happened earlier. I need to know the truth."
-        ),
-        ScenePlan(
-            "SCENE 3 — THE CONFLICT",
-            "Show the consequences of the hero pursuing '$idea'. Introduce a real obstacle, rival, danger, or difficult truth that challenges the goal.",
-            "The first plan fails. The hero loses an advantage and must choose between giving up or risking something important.",
-            "Rival: You have no idea what you are dealing with.\nHero: Maybe not. But I am not running away."
-        ),
-        ScenePlan(
-            "SCENE 4 — THE TURNING POINT",
-            "Return to the key clue and central stakes of '$idea'. Build tension with close-ups, decisive movement, and a visual reveal.",
-            "The hero understands what must be done, uses what was learned in Scene 2, and takes the decisive action that resolves the main conflict.",
-            "Hero: Now I understand. This is where it changes."
-        ),
-        ScenePlan(
-            "SCENE 5 — THE RESOLUTION",
-            "Show the outcome of the events in '$idea'. Echo an image or detail from Scene 1 so the ending feels connected to the opening.",
-            "Reveal the result of the hero's choice, show how the character has changed, and close the main story while leaving a natural sequel hook if appropriate.",
-            "Narrator: The choice changed everything. And beyond the horizon, another story was waiting."
-        )
-    )
-    val count = requestedCount.coerceIn(1, 100)
-    return (0 until count).map { index ->
-        val beat = storyBeats[index % storyBeats.size]
-        val chapter = index / storyBeats.size + 1
-        ScenePlan(
-            "SCENE ${index + 1} — ${if (chapter == 1) beat.title.removePrefix("SCENE ${index % storyBeats.size + 1} — ") else "CHAPTER $chapter • ${beat.title.substringAfter("—").trim()}"}",
-            "${beat.visual} Maintain continuity with the previous scene and advance the story idea: $idea. This is scene ${index + 1} of $count.",
-            "${beat.action} Make the outcome lead naturally into scene ${index + 2}.",
-            beat.dialogue
-        )
+    return StoryPlanner.create(rawPrompt, requestedCount).map { draft ->
+        ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
     }
 }
 

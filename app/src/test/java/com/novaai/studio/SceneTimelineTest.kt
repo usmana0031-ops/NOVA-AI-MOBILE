@@ -1,6 +1,7 @@
 package com.novaai.studio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SceneTimelineTest {
@@ -79,5 +80,46 @@ class SceneTimelineTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNonPositiveSceneDuration() {
         SceneTimeline.calculateTotalDurationMs(listOf(1_000L, 0L), emptyList())
+    }
+}
+
+
+class StoryPlannerTest {
+    @Test
+    fun createsRequestedNumberOfScenesWithinLimits() {
+        assertEquals(1, StoryPlanner.create("A lost signal", 1).size)
+        assertEquals(20, StoryPlanner.create("A lost signal", 20).size)
+        assertEquals(100, StoryPlanner.create("A lost signal", 120).size)
+    }
+
+    @Test
+    fun fiveScenePlanUsesDistinctDramaticStages() {
+        val scenes = StoryPlanner.create("A hidden city", 5)
+        assertEquals(5, scenes.map { it.title }.distinct().size)
+        assertTrue(scenes.first().title.contains("ORDINARY WORLD"))
+        assertTrue(scenes.last().title.contains("NEW NORMAL"))
+    }
+
+    @Test
+    fun twelveScenePlanCoversFullDramaticProgression() {
+        val scenes = StoryPlanner.create("A hidden city", 12)
+        assertTrue(scenes[6].title.contains("MIDPOINT REVEAL"))
+        assertTrue(scenes[8].title.contains("LOWEST POINT"))
+        assertTrue(scenes[10].title.contains("CLIMAX"))
+        assertTrue(scenes[11].title.contains("NEW NORMAL"))
+    }
+
+    @Test
+    fun sceneDescriptionsIncludeIdeaAndContinuityGuidance() {
+        val scenes = StoryPlanner.create("A moonlit train", 3)
+        assertTrue(scenes.all { it.visual.contains("A moonlit train") })
+        assertTrue(scenes.all { it.visual.contains("character appearance") })
+        assertTrue(scenes.first().action.contains("Scene 2"))
+    }
+
+    @Test
+    fun blankIdeaUsesSafeDefaultAndSceneCountIsClamped() {
+        assertEquals(2, StoryPlanner.create("   ", 0).size)
+        assertTrue(StoryPlanner.create("", 0).first().visual.contains("an unexpected adventure"))
     }
 }
