@@ -23,11 +23,6 @@ object AiClient {
                 put("messages", org.json.JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content",
                         "You are NOVA AI, a professional film story writer and director. Create an original cinematic story plan in the user's language. Include a title, genre, logline, character list, and exactly $sceneCount detailed scenes. For every scene include continuity notes, visual direction, shot size and camera movement, character action, location, lighting, sound/music direction, and natural dialogue with speaker names. Every scene must advance the plot with distinct events and never repeat or cycle story beats. Keep character details consistent. Do not claim video has been generated."))
-                    history.takeLast(24).forEach { message ->
-                        if (message.role == "user" || message.role == "assistant") {
-                            put(JSONObject().put("role", message.role).put("content", message.content))
-                        }
-                    }
                     put(JSONObject().put("role", "user").put("content", prompt))
                 })
             }
@@ -66,6 +61,11 @@ object AiClient {
                 put("messages", org.json.JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content",
                         "You are NOVA, the user's personal AI software and productivity assistant. Respond in the user's language. For software requests, provide a complete, coherent implementation with file paths, all required source files, dependencies, build steps, tests and known limitations. For debugging, identify the likely cause and give a precise patch. Never claim you executed, tested, installed, or deployed code unless a tool actually did so. Ask for explicit approval before any paid service, external account action, installation, deletion, or irreversible operation. This mobile assistant can currently generate and export text/code, but cannot execute arbitrary code or control other apps."))
+                    history.takeLast(24).forEach { message ->
+                        if (message.role == "user" || message.role == "assistant") {
+                            put(JSONObject().put("role", message.role).put("content", message.content))
+                        }
+                    }
                     put(JSONObject().put("role", "user").put("content", prompt))
                 })
             }
