@@ -1752,7 +1752,10 @@ private fun NovaAiApp() {
                                     }
                                     if (audioLayers.isNotEmpty()) {
                                         Text("EDIT TIMELINE • CLIP POSITIONS", color = cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                        AudioClipTimelineOverview(audioLayers, estimatedRuntimeMs)
+                                        AudioClipTimelineOverview(audioLayers, estimatedRuntimeMs) { clipId, startMs ->
+                                            audioLayers = audioLayers.map { if (it.id == clipId) it.copy(startMs = startMs) else it }
+                                            prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                        }
                                     }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     OutlinedButton(onClick = { musicLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple music clips") }
@@ -2601,8 +2604,9 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
 }
 
 @Composable
-private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long) {
+private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long, onMoveClip: (String, Long) -> Unit) {
     val totalDuration = durationMs.coerceAtLeast(1L)
+    val moveClip by rememberUpdatedState(onMoveClip)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("0%", "25%", "50%", "75%", "100%").forEach { Text(it, color = Color(0xFF94A3B8), fontSize = 9.sp) }
@@ -2619,6 +2623,13 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                         if (widthFraction > 0.005f) {
                             androidx.compose.foundation.layout.Box(
                                 Modifier.offset(x = maxWidth * startFraction).width(maxWidth * widthFraction).height(27.dp).align(androidx.compose.ui.Alignment.CenterStart)
+                                    .pointerInput(clip.id, totalDuration) {
+                                        androidx.compose.foundation.gestures.detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            val deltaMs = (dragAmount.x / size.width.coerceAtLeast(1).toFloat() * totalDuration).toLong()
+                                            moveClip(clip.id, (clip.startMs + deltaMs).coerceIn(0L, totalDuration - 1L))
+                                        }
+                                    }
                                     .background(if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) { if (widthFraction > 0.055f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
