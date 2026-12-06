@@ -16,6 +16,10 @@ import java.nio.ByteBuffer
 import java.io.File
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.common.util.Size
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -27,6 +31,76 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+private class SceneSubtitleOverlay(dialogue: String, durationMs: Long) : BitmapOverlay() {
+    private data class Cue(val startUs: Long, val endUs: Long, val text: String)
+    private val cues: List<Cue>
+    private var bitmap: Bitmap? = null
+    private var canvas: Canvas? = null
+    private var lastCueIndex = Int.MIN_VALUE
+
+    init {
+        val lines = dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }
+        cues = lines.mapIndexed { index, line ->
+            Cue(durationMs * 1000L * index / lines.size,
+                durationMs * 1000L * (index + 1) / lines.size, line)
+        }
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val frame = bitmap ?: Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).also {
+            bitmap = it
+            canvas = Canvas(it)
+        }
+        val cueIndex = cues.indexOfFirst { presentationTimeUs >= it.startUs && presentationTimeUs < it.endUs }
+        if (cueIndex != lastCueIndex) {
+            val drawingCanvas = canvas ?: Canvas(frame).also { canvas = it }
+            drawingCanvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            if (cueIndex >= 0) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                    textAlign = Paint.Align.CENTER
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    textSize = 25f
+                    setShadowLayer(2f, 0f, 1f, android.graphics.Color.BLACK)
+                }
+                val words = cues[cueIndex].text.split(Regex("\\s+"))
+                val wrapped = mutableListOf<String>()
+                var line = ""
+                words.forEach { word ->
+                    val candidate = if (line.isEmpty()) word else "$line $word"
+                    if (paint.measureText(candidate) > 570f && line.isNotEmpty()) {
+                        wrapped += line
+                        line = word
+                    } else line = candidate
+                }
+                if (line.isNotEmpty()) wrapped += line
+                val visible = wrapped.takeLast(2)
+                val lineHeight = 32f
+                val bandHeight = visible.size * lineHeight + 24f
+                val top = 330f - bandHeight
+                val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(205, 5, 9, 18)
+                }
+                drawingCanvas.drawRoundRect(RectF(20f, top, 620f, 342f), 14f, 14f, background)
+                val firstY = top + 31f
+                visible.forEachIndexed { index, value ->
+                    drawingCanvas.drawText(value, 320f, firstY + index * lineHeight, paint)
+                }
+            }
+            lastCueIndex = cueIndex
+        }
+        return frame
+    }
+
+    override fun release() {
+        bitmap?.recycle()
+        bitmap = null
+        canvas = null
+        lastCueIndex = Int.MIN_VALUE
+        super.release()
+    }
+}
 
 object VideoEditor {
     fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long) {
@@ -98,7 +172,9 @@ object VideoEditor {
         titleDurationSeconds: Int = 3,
         voiceoverAudio: Uri? = null,
         sceneDurationsSeconds: List<Int> = emptyList(),
-        sceneTransitions: List<String> = emptyList()
+        sceneTransitions: List<String> = emptyList(),
+        sceneDialogues: List<String> = emptyList(),
+        burnInSubtitles: Boolean = true
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val titleFiles = mutableListOf<File>()
@@ -149,7 +225,13 @@ object VideoEditor {
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
-            editedItems += EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
+            val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
+            val dialogue = sceneDialogues.getOrNull(index).orEmpty()
+            if (burnInSubtitles && dialogue.isNotBlank()) {
+                val subtitleOverlay = SceneSubtitleOverlay(dialogue, duration * 1000L)
+                sceneBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
+            }
+            editedItems += sceneBuilder.build()
             val transition = sceneTransitions.getOrNull(index) ?: "Cut"
             val pauseMs = when (transition) {
                 "Black pause 0.4s" -> 400L
