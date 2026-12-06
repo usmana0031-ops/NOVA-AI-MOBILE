@@ -101,6 +101,25 @@ class AudioMixPlanTest {
         assertEquals(2f, plan.clips.single().gain)
     }
 
+    @Test fun carriesIndependentPerClipFadeDurationsIntoExportPlan() {
+        val timeline = MultiTrackTimeline(listOf(
+            TimelineClip("music-fade", TimelineTrack.MUSIC, "content://audio/music", 0L, 0L, 8_000L,
+                fadeInMs = 1_500L, fadeOutMs = 2_000L),
+            TimelineClip("voice-fade", TimelineTrack.VOICEOVER, "content://audio/voice", 500L, 0L, 3_000L,
+                fadeInMs = 250L, fadeOutMs = 400L)
+        ))
+        val plan = AudioMixPlan.fromTimeline(timeline, 8_000L)
+        assertEquals(1_500L, plan.clips.first { it.id == "music-fade" }.fadeInMs)
+        assertEquals(2_000L, plan.clips.first { it.id == "music-fade" }.fadeOutMs)
+        assertEquals(250L, plan.clips.first { it.id == "voice-fade" }.fadeInMs)
+        assertEquals(400L, plan.clips.first { it.id == "voice-fade" }.fadeOutMs)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeClipFadeDuration() {
+        TimelineClip("bad-fade", TimelineTrack.MUSIC, "content://audio/bad", 0L, 0L, 1_000L, fadeInMs = -1L)
+    }
+
     @Test fun emptyAudioMixIsValidForSilentExport() {
         val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(), 5_000L)
         assertTrue(plan.clips.isEmpty())
