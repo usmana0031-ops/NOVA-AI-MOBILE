@@ -1203,6 +1203,30 @@ private fun NovaAiApp() {
                                                          )
                                                      }
                                                  }
+                                                 val sourceIndex = plan.indexOf(scene)
+                                                 val previousScene = previewScenes.getOrNull(slot.sceneIndex - 1)
+                                                 val nextScene = previewScenes.getOrNull(slot.sceneIndex + 1)
+                                                 Row(
+                                                     Modifier.fillMaxWidth(),
+                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                 ) {
+                                                     OutlinedButton(
+                                                         onClick = {
+                                                             val target = previousScene?.let(plan::indexOf) ?: -1
+                                                             if (sourceIndex >= 0 && target >= 0) plan = SceneOrder.move(plan, sourceIndex, target)
+                                                         },
+                                                         enabled = sourceIndex >= 0 && previousScene != null,
+                                                         modifier = Modifier.weight(1f)
+                                                     ) { Text("↑ Move earlier") }
+                                                     OutlinedButton(
+                                                         onClick = {
+                                                             val target = nextScene?.let(plan::indexOf) ?: -1
+                                                             if (sourceIndex >= 0 && target >= 0) plan = SceneOrder.move(plan, sourceIndex, target)
+                                                         },
+                                                         enabled = sourceIndex >= 0 && nextScene != null,
+                                                         modifier = Modifier.weight(1f)
+                                                     ) { Text("↓ Move later") }
+                                                 }
                                                  val transitionMs = SceneTimeline.transitionPauseDurationMs(scene.transitionAfter)
                                                  if (slot.sceneIndex < sceneSlots.lastIndex && transitionMs > 0L) {
                                                      Text(
