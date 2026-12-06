@@ -5,6 +5,11 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import java.nio.ByteBuffer
 import java.io.File
@@ -86,10 +91,43 @@ object VideoEditor {
         sceneMedia: List<Uri>,
         output: Uri,
         backgroundAudio: Uri? = null,
-        imageDurationSeconds: Int = 5
+        imageDurationSeconds: Int = 5,
+        openingTitle: String = "",
+        endingTitle: String = "",
+        titleDurationSeconds: Int = 3,
+        voiceoverAudio: Uri? = null
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
-        val editedItems = sceneMedia.map { uri ->
+        val titleFiles = mutableListOf<File>()
+        fun titleMedia(text: String): EditedMediaItem {
+            val file = File(context.cacheDir, "nova_title_${System.currentTimeMillis()}_${titleFiles.size}.png")
+            val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.rgb(8, 11, 20))
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(25, 67, 92); style = Paint.Style.FILL }
+            canvas.drawRoundRect(RectF(90f, 230f, 1190f, 490f), 42f, 42f, glow)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); textSize = 66f }
+            val words = text.trim().split(Regex("\\s+"))
+            val lines = mutableListOf<String>()
+            var line = ""
+            words.forEach { word ->
+                val candidate = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(candidate) > 1020f && line.isNotEmpty()) { lines += line; line = word } else line = candidate
+            }
+            if (line.isNotEmpty()) lines += line
+            val visible = lines.take(3)
+            val lineHeight = 82f
+            val startY = 360f - (visible.size - 1) * lineHeight / 2f
+            visible.forEachIndexed { index, value -> canvas.drawText(value, 640f, startY + index * lineHeight, paint) }
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            titleFiles += file
+            val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(titleDurationSeconds.coerceIn(2, 8) * 1000L).build()
+            return EditedMediaItem.Builder(item).setFrameRate(30).setRemoveAudio(true).build()
+        }
+        val editedItems = mutableListOf<EditedMediaItem>()
+        if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
+        editedItems += sceneMedia.map { uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
             val mediaItem = if (mime.startsWith("image/")) {
                 MediaItem.Builder().setUri(uri)
@@ -99,6 +137,7 @@ object VideoEditor {
             }
             EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
         }
+        if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         val sequences = mutableListOf(
             EditedMediaItemSequence.Builder(editedItems).build()
         )
@@ -109,6 +148,12 @@ object VideoEditor {
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
                 .build()
+        }
+        if (voiceoverAudio != null) {
+            val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(voiceoverAudio))
+                .setRemoveVideo(true)
+                .build()
+            sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
         val composition = Composition.Builder(sequences).build()
         val tempFile = File(context.cacheDir, "nova_scene_reel_${System.currentTimeMillis()}.mp4")
@@ -132,7 +177,10 @@ object VideoEditor {
                     tempFile.inputStream().use { source -> source.copyTo(destination) }
                 } ?: throw IllegalStateException("Could not open the selected MP4 destination.")
             }
-        } finally { tempFile.delete() }
+        } finally {
+            tempFile.delete()
+            titleFiles.forEach { it.delete() }
+        }
     }
 
 }
