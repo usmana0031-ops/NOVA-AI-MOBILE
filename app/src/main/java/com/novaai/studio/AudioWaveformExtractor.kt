@@ -137,6 +137,11 @@ internal object AudioWaveformExtractor {
 internal fun downsampleWaveformPeaks(samples: FloatArray, targetBars: Int): FloatArray {
     require(targetBars > 0) { "Target bar count must be positive." }
     if (samples.isEmpty()) return FloatArray(targetBars)
+    if (targetBars >= samples.size) {
+        return FloatArray(targetBars) { index ->
+            if (index < samples.size) abs(samples[index]).coerceIn(0f, 1f) else 0f
+        }
+    }
     return FloatArray(targetBars) { bar ->
         val start = bar * samples.size / targetBars
         val end = (bar + 1) * samples.size / targetBars
