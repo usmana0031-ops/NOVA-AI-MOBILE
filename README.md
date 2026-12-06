@@ -22,6 +22,7 @@ This repository is an actively developed Android application. A successful GitHu
 - Compatible cloud AI text generation and model discovery using a user-configured provider.
 - Device-local Android text-to-speech and voice-over planning/export.
 - Scene media assignment, ordering, duplication, durations and transition pauses.
+- A validated multi-track timeline domain model for independent video, music, voice-over and sound-effect clips, with move, trim, split, speed and gain operations; this model is unit-tested but is not yet wired to a drag-and-drop timeline UI or complete Media3 multitrack export.
 - Bounded 50-step scene-edit undo/redo history for text, timing, transitions, media assignment and ordering changes.
 - Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls, plus adjustable track-level fade-in/fade-out envelopes.
 - Source-decoded audio waveform previews for selected background music and separate voice-over tracks.
@@ -39,7 +40,8 @@ This repository is an actively developed Android application. A successful GitHu
 - Video crop supports independent edge insets, centered aspect-ratio presets and a live first-frame crop preview. Target-device crop accuracy still requires Motorola verification.
 - The personal assistant currently sends chat requests to one configured OpenAI-compatible endpoint and can export text/code bundles; it does not yet have general app/device control, autonomous multi-step execution, broad built-in knowledge, persistent approved long-term memory, or safe action/tool orchestration.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
-- A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys. The repository workflow currently produces a debug APK only.
+- Signed release APK production is supported by a manual GitHub Actions release job, but requires the app owner's keystore and four repository secrets (`NOVA_RELEASE_KEYSTORE_BASE64`, `NOVA_RELEASE_STORE_PASSWORD`, `NOVA_RELEASE_KEY_ALIAS`, `NOVA_RELEASE_KEY_PASSWORD`). Never commit signing credentials or API keys. Without those owner-supplied secrets, only a debug APK can be produced.
+- A real AI video provider adapter is still not integrated: providers have incompatible request, polling, cancellation and result-download APIs. The tested provider-neutral job lifecycle is ready for an adapter, but cannot generate footage by itself.
 
 ## Build locally
 
@@ -80,3 +82,15 @@ NOVA now has a strict local action allowlist and a JSON task-plan validator. Mod
 The action flow is: generate a proposal through the configured provider, review the proposed action, grant the local project-edit permission, separately approve the sensitive scene-creation step, authorize it through `AgentTaskEngine`, and then invoke the registered handler. The action registry does not expose shell execution, arbitrary code execution, publishing, deletion, or unrestricted device control.
 
 This is an initial, deliberately narrow agent capability—not a general-purpose autonomous agent. The task planner currently supports Story Studio scene creation only. Provider calls require the user's existing AI setup and paid-usage permission; no provider is called by the local action handler itself.
+
+
+## Signed release build
+
+The manual GitHub Actions release job expects these repository Actions secrets:
+
+- `NOVA_RELEASE_KEYSTORE_BASE64`: base64-encoded owner-created Android release keystore.
+- `NOVA_RELEASE_STORE_PASSWORD`: keystore password.
+- `NOVA_RELEASE_KEY_ALIAS`: signing key alias.
+- `NOVA_RELEASE_KEY_PASSWORD`: signing key password.
+
+Run **Actions → Android Build → Run workflow** after adding all four secrets. The release job validates the secrets, creates a temporary keystore file on the runner, builds `:app:assembleRelease`, and uploads `nova-ai-signed-release-apk`. Signing material is not stored in the repository. Do not use a debug key for a public release.
