@@ -7,6 +7,7 @@ import java.net.URL
 internal object AiEndpoint {
     fun chatCompletions(baseUrl: String): URL = endpoint(baseUrl, "chat/completions")
     fun models(baseUrl: String): URL = endpoint(baseUrl, "models")
+    fun imageGenerations(baseUrl: String): URL = endpoint(baseUrl, "images/generations")
 
     private fun endpoint(raw: String, suffix: String): URL {
         require(raw.isNotBlank()) { "Enter your AI provider HTTPS base URL." }
