@@ -1850,7 +1850,7 @@ private fun NovaAiApp() {
                                                         Text("Tool: ${step.tool.id} • Permission: ${step.tool.requiredPermissions.joinToString()}", color = muted, fontSize = 10.sp)
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
-                                                        Text("No action runs until you approve. This proposal can only create editable Story Studio scenes.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Text("No action runs until you approve. This proposal prepares editable scenes, a character bible, a Voice Studio script and scene-image prompts locally.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                                         Button(
                                                         onClick = {
                                                             try {
@@ -1896,7 +1896,7 @@ private fun NovaAiApp() {
                                                             }
                                                         },
                                                         modifier = Modifier.fillMaxWidth()
-                                                    ) { Text("Approve & create scenes") }
+                                                    ) { Text("Approve & build story package") }
                                                         TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
                                                             Text("Reject proposal", color = Color(0xFFFCA5A5))
                                                         }
