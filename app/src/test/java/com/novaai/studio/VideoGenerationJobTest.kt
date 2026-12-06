@@ -55,7 +55,7 @@ class VideoGenerationJobTest {
         queued().beginSubmission().markSubmitted(" ")
     }
 
-    @Test(expected = IllegalStateException::class)
+    @Test(expected = IllegalArgumentException::class)
     fun cannotMoveProgressBackwards() {
         queued().beginSubmission().markSubmitted("remote-1").updateProgress(60).updateProgress(40)
     }
