@@ -249,8 +249,8 @@ object VideoEditor {
         voiceoverVolume: Float = 1f,
         exportFrameRate: Int = 30
     ) {
-        require(sceneMedia.isNotEmpty())
-        val frameRate = VideoExportFrameRate.normalize(exportFrameRate) { "Assign gallery media to at least one scene first." }
+        require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+        val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
 
         // Preflight selected sources before creating temporary assets or starting Transformer.
         fun verifyReadableSource(uri: Uri, label: String, allowedTypes: List<String>) {
