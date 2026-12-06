@@ -1666,7 +1666,7 @@ private fun NovaAiApp() {
                                 }
                             }
                         }
-                        item { Text("Reference images are stored with character profiles. Sending them to an image/video generation model will be added when a compatible visual provider is integrated.", color = muted, fontSize = 12.sp) }
+                        item { Text("Reference images can be selected and saved with character profiles. Image generation currently uses text prompts only; sending an existing reference image to a vision/image model for identity matching is not yet supported.", color = muted, fontSize = 12.sp) }
                     }
                     if (confirmImageGeneration) {
                         AlertDialog(
@@ -1678,12 +1678,12 @@ private fun NovaAiApp() {
                                     confirmImageGeneration = false
                                     imageBusy = true
                                     imageStatus = "Sending approved request to image provider…"
-                                    val requestPrompt = buildString {
-                                        append("Create a high-quality character reference image for ")
-                                        append(heroName.trim()).append(". ")
-                                        append(heroDescription.trim()).append(". ")
-                                        append(imagePrompt.trim())
-                                        append(" Create a clean, original, consistent character design suitable as a reusable visual reference.")
+                                    val requestPrompt = runCatching {
+                                        MediaPromptPlanner.characterReference(heroName, heroDescription, imagePrompt)
+                                    }.getOrElse { error ->
+                                        imageBusy = false
+                                        imageStatus = error.message ?: "Character image prompt is incomplete."
+                                        return@TextButton
                                     }
                                     scope.launch {
                                         val result = runCatching {
