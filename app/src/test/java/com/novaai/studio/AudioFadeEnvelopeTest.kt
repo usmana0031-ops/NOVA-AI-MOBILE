@@ -27,7 +27,7 @@ class AudioFadeEnvelopeTest {
 
     @Test fun overlappingFadesUseQuieterEnvelope() {
         val envelope = AudioFadeEnvelope(4_000L, fadeInMs = 3_000L, fadeOutMs = 3_000L)
-        assertEquals(0.5f, envelope.gainAt(2_000L), 0.0001f)
+        assertEquals(2f / 3f, envelope.gainAt(2_000L), 0.0001f)
     }
 
     @Test fun valuesOutsideTimelineAreClamped() {
