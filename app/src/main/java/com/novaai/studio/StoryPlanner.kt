@@ -84,13 +84,26 @@ internal object StoryPlanner {
             StorySceneDraft(
                 title = "SCENE $sceneNumber — ${beat.title}$chapterLabel",
                 visual = beat.visual.replace("$IDEA", idea) +
-                    " Story idea: $idea. Maintain the established character appearance, location geography, props, and visual motif. " +
+                    " Story idea: $idea. " + shotDirectionFor(index) +
+                    " Maintain the established character appearance, location geography, props, and visual motif. " +
                     characterContinuity.takeIf { it.isNotBlank() }?.let { "CHARACTER CONTINUITY LOCK: $it " }.orEmpty() +
                     "Scene $sceneNumber of $count.",
                 action = beat.action.replace("$IDEA", idea) +
                     if (sceneNumber < count) " The outcome must create a concrete cause for Scene $nextNumber." else " This is the final scene; deliver a satisfying payoff.",
                 dialogue = beat.dialogue
             )
+        }
+    }
+
+    internal fun shotDirectionFor(sceneIndex: Int): String {
+        require(sceneIndex >= 0) { "Scene index cannot be negative." }
+        return when (sceneIndex % 6) {
+            0 -> "SHOT DESIGN: wide establishing shot, eye-level camera, slow controlled push-in; reveal geography and subject scale."
+            1 -> "SHOT DESIGN: medium two-thirds shot, gentle lateral dolly; show the character interacting with the environment."
+            2 -> "SHOT DESIGN: tight facial close-up, shallow depth of field, restrained handheld drift; capture a readable emotional reaction."
+            3 -> "SHOT DESIGN: over-the-shoulder composition, deliberate rack focus from foreground clue to subject; preserve screen direction."
+            4 -> "SHOT DESIGN: smooth tracking shot following the action, motivated camera movement, clear foreground and background separation."
+            else -> "SHOT DESIGN: cinematic insert close-up of the important prop or clue, slow tilt or focus pull; make the story detail legible."
         }
     }
 
