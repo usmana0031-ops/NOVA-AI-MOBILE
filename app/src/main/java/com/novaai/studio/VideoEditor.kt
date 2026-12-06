@@ -155,7 +155,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
+    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
         val mime = context.contentResolver.getType(input)?.lowercase()
