@@ -1623,7 +1623,7 @@ private fun NovaAiApp() {
                                     Text(if (characterImageUri.isBlank()) "No visual reference selected" else "Visual reference saved on this phone.", color = cyan, fontSize = 12.sp)
                                     OutlinedTextField(value = imageModel, onValueChange = { imageModel = it; prefs.edit().putString("image_model", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Image model (provider-supported)") }, singleLine = true)
                                     OutlinedTextField(value = imagePrompt, onValueChange = { imagePrompt = it.take(12000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Generate character reference image") }, placeholder = { Text("Describe pose, outfit, lighting and background…") }, minLines = 3)
-                                    Text("Uses your configured HTTPS provider and saved API key. The provider may charge for image generation. Your approval is required every time.", color = muted, fontSize = 12.sp)
+                                    Text("Uses your configured HTTPS provider and saved API key. The provider may charge for image generation. Your approval is required every time. Reference-image upload for visual identity matching is not implemented yet.", color = muted, fontSize = 12.sp)
                                     Button(onClick = { confirmImageGeneration = true }, enabled = !imageBusy && imagePrompt.isNotBlank() && heroName.isNotBlank() && apiKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text(if (imageBusy) "Generating image…" else "Generate image (approval required)")
                                     }
@@ -1683,7 +1683,7 @@ private fun NovaAiApp() {
                                         append(heroName.trim()).append(". ")
                                         append(heroDescription.trim()).append(". ")
                                         append(imagePrompt.trim())
-                                        if (characterImageUri.isNotBlank()) append(" Use the selected character reference as guidance where supported by the provider; do not invent reference-image input if unavailable.")
+                                        append(" Create a clean, original, consistent character design suitable as a reusable visual reference.")
                                     }
                                     scope.launch {
                                         val result = runCatching {
