@@ -20,7 +20,8 @@ internal object VoiceoverPlanner {
     }
 
     fun estimate(text: String): VoiceoverScript {
-        val words = Regex("[\\p{L}\\p{N}]+").findAll(text).count()
+        val spokenText = text.lineSequence().filterNot { it.startsWith("SCENE ") }.joinToString(" ")
+        val words = spokenText.split(Regex("\\s+")).count { token -> token.any { it.isLetterOrDigit() } }
         if (words == 0) return VoiceoverScript("", 0, 0, 0)
         val seconds = kotlin.math.ceil(words * 60.0 / 150.0).toInt().coerceAtLeast(1)
         val sceneCount = Regex("(?m)^SCENE \\d+:").findAll(text).count()
