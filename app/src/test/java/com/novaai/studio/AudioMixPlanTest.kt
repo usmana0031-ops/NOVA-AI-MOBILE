@@ -1,0 +1,82 @@
+package com.novaai.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudioMixPlanTest {
+    private fun clip(
+        id: String,
+        track: TimelineTrack,
+        start: Long,
+        end: Long,
+        gain: Float = 1f
+    ) = TimelineClip(id, track, "content://audio/$id", start, 0L, end - start, gain = gain)
+
+    @Test fun keepsMultipleAudioTracksAndTheirIndependentTiming() {
+        val timeline = MultiTrackTimeline(listOf(
+            clip("music-a", TimelineTrack.MUSIC, 0L, 8_000L, 0.2f),
+            clip("music-b", TimelineTrack.MUSIC, 7_000L, 12_000L, 0.3f),
+            clip("voice", TimelineTrack.VOICEOVER, 1_000L, 5_000L),
+            clip("impact", TimelineTrack.SOUND_EFFECT, 4_000L, 4_800L),
+            clip("video", TimelineTrack.VIDEO, 0L, 12_000L)
+        ))
+        val plan = AudioMixPlan.fromTimeline(timeline, 12_000L)
+        assertEquals(4, plan.clips.size)
+        assertEquals(listOf("music-a", "music-b"), plan.clipsOn(TimelineTrack.MUSIC).map { it.id })
+        assertEquals(1_000L, plan.clipsOn(TimelineTrack.VOICEOVER).single().timelineStartMs)
+        assertEquals(4_000L, plan.clipsOn(TimelineTrack.SOUND_EFFECT).single().timelineStartMs)
+        assertEquals(0.2f, plan.clipsOn(TimelineTrack.MUSIC).first().gain)
+    }
+
+    @Test fun detectsOverlappingClipsOnSameTrack() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            clip("music-a", TimelineTrack.MUSIC, 0L, 5_000L),
+            clip("music-b", TimelineTrack.MUSIC, 4_000L, 8_000L)
+        )), 8_000L)
+        assertTrue(plan.hasOverlap(TimelineTrack.MUSIC))
+        assertFalse(plan.hasOverlap(TimelineTrack.VOICEOVER))
+    }
+
+    @Test fun adjacentClipsDoNotCountAsOverlap() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            clip("a", TimelineTrack.SOUND_EFFECT, 0L, 1_000L),
+            clip("b", TimelineTrack.SOUND_EFFECT, 1_000L, 2_000L)
+        )), 2_000L)
+        assertFalse(plan.hasOverlap(TimelineTrack.SOUND_EFFECT))
+    }
+
+    @Test fun sortsClipsByTimelinePositionThenId() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            clip("later", TimelineTrack.MUSIC, 5_000L, 7_000L),
+            clip("z", TimelineTrack.MUSIC, 1_000L, 2_000L),
+            clip("a", TimelineTrack.MUSIC, 1_000L, 3_000L)
+        )), 7_000L)
+        assertEquals(listOf("a", "z", "later"), plan.clipsOn(TimelineTrack.MUSIC).map { it.id })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsClipBeyondExportDuration() {
+        AudioMixPlan.fromTimeline(MultiTrackTimeline(listOf(
+            clip("music", TimelineTrack.MUSIC, 0L, 6_000L)
+        )), 5_000L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsVideoTrackQuery() {
+        AudioMixPlan(1_000L, emptyList()).clipsOn(TimelineTrack.VIDEO)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidGain() {
+        AudioMixClip("x", TimelineTrack.MUSIC, "content://audio/x", 0L, 1_000L,
+            0L, 1_000L, 1f, Float.NaN)
+    }
+
+    @Test fun emptyAudioMixIsValidForSilentExport() {
+        val plan = AudioMixPlan.fromTimeline(MultiTrackTimeline(), 5_000L)
+        assertTrue(plan.clips.isEmpty())
+        assertEquals(5_000L, plan.durationMs)
+    }
+}
