@@ -1663,6 +1663,15 @@ private fun NovaAiApp() {
                                         else "$trimAspectRatio applies a centered crop using source dimensions and selected rotation; this overrides the freeform sliders.",
                                         color = muted, fontSize = 10.sp
                                     )
+                                    CropFramePreview(
+                                        source = videoUri,
+                                        targetAspectRatio = trimAspectRatio.toAspectRatio(),
+                                        leftInsetPercent = trimCropLeft.toInt(),
+                                        rightInsetPercent = trimCropRight.toInt(),
+                                        topInsetPercent = trimCropTop.toInt(),
+                                        bottomInsetPercent = trimCropBottom.toInt(),
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
                                     Text("FREEFORM CROP • ADJUST EACH EDGE", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text("LEFT • ${trimCropLeft.toInt()}%", color = muted, fontSize = 11.sp)
                                     Slider(value = trimCropLeft, onValueChange = { trimCropLeft = it }, valueRange = 0f..40f)
