@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null)
+private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5)
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
 private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
@@ -75,7 +75,7 @@ private fun readProjects(raw: String?): List<SavedProject> {
             val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
             val scenes = (0 until sceneArray.length()).map { j ->
                 val s = sceneArray.getJSONObject(j)
-                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() })
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20))
             }
             SavedProject(p.optLong("id"), p.optString("name"), p.optString("prompt"), scenes, p.optString("aiText"))
         }
@@ -85,7 +85,7 @@ private fun writeProjects(projects: List<SavedProject>): String {
     val array = JSONArray()
     projects.forEach { p ->
         val scenes = JSONArray()
-        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "")) }
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20))) }
         array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt).put("scenes", scenes).put("aiText", p.aiText))
     }
     return array.toString()
@@ -218,13 +218,15 @@ private fun NovaAiApp() {
         } else videoStatus = "Select a source video before exporting."
     }
     val sceneReelExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
-        val sceneUris = plan.mapNotNull { it.mediaUri?.let(Uri::parse) }
+        val exportScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
+        val sceneUris = exportScenes.mapNotNull { it.mediaUri?.let(Uri::parse) }
+        val sceneDurations = exportScenes.map { it.durationSeconds.coerceIn(2, 20) }
         if (outputUri != null && sceneUris.isNotEmpty()) {
             sceneReelBusy = true
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations)
                     sceneReelStatus = "Scene reel MP4 exported with title cards and selected audio tracks. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -492,6 +494,14 @@ private fun NovaAiApp() {
                         if (plan.isNotEmpty()) {
                             item {
                                 Text("YOUR OFFLINE STORY PLAN", color = cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("TIMELINE • ${plan.size} scenes • ${plan.filter { !it.mediaUri.isNullOrBlank() }.sumOf { it.durationSeconds }} sec minimum still-image time", color = Color(0xFF86EFAC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    plan.forEachIndexed { index, item ->
+                                        Surface(color = if (item.mediaUri.isNullOrBlank()) Color(0xFF273247) else Color(0xFF155E75), shape = RoundedCornerShape(7.dp)) {
+                                            Text("${index + 1} • ${item.durationSeconds}s", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp))
+                                        }
+                                    }
+                                }
                                 Text("Based on: ${prompt.trim()}", color = muted, fontSize = 13.sp)
                             }
                             itemsIndexed(plan) { sceneIndex, scene ->
@@ -503,6 +513,10 @@ private fun NovaAiApp() {
                                                 TextButton(onClick = { if (sceneIndex > 0) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex - 1, item); plan = reordered } }, enabled = sceneIndex > 0) { Text("↑", color = cyan) }
                                                 TextButton(onClick = { if (sceneIndex < plan.lastIndex) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex + 1, item); plan = reordered } }, enabled = sceneIndex < plan.lastIndex) { Text("↓", color = cyan) }
                                             }
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text("CLIP LENGTH", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            OutlinedTextField(value = scene.durationSeconds.toString(), onValueChange = { value -> val seconds = value.filter(Char::isDigit).take(2).toIntOrNull()?.coerceIn(2, 20); if (seconds != null) plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(durationSeconds = seconds) else item } }, modifier = Modifier.width(105.dp), label = { Text("Seconds (2–20)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         }
                                         Text("VISUAL DIRECTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         OutlinedTextField(value = scene.visual, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
@@ -547,8 +561,8 @@ private fun NovaAiApp() {
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Create a single MP4 with optional opening/closing title cards, ordered scene media, background music and a separate voice-over track. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
                                     OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Image clip duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                    OutlinedTextField(value = openingTitle, onValueChange = { openingTitle = it.take(60); prefs.edit().putString("opening_title", openingTitle).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
-                                    OutlinedTextField(value = endingTitle, onValueChange = { endingTitle = it.take(60); prefs.edit().putString("ending_title", endingTitle).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
+                                    OutlinedTextField(value = openingTitle, onValueChange = { value -> openingTitle = value.take(60); prefs.edit().putString("opening_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
+                                    OutlinedTextField(value = endingTitle, onValueChange = { value -> endingTitle = value.take(60); prefs.edit().putString("ending_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = titleDurationText, onValueChange = { titleDurationText = it.filter(Char::isDigit).take(1) }, modifier = Modifier.fillMaxWidth(), label = { Text("Title card duration (2–8 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     Text("Assigned scene assets: ${plan.count { !it.mediaUri.isNullOrBlank() }}", color = cyan, fontSize = 12.sp)
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
@@ -562,7 +576,7 @@ private fun NovaAiApp() {
                                         TextButton(onClick = { voiceoverAudioUri = null; prefs.edit().remove("voiceover_audio_uri").apply() }) { Text("Remove voice-over") }
                                     }
                                     Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
-                                    Text(sceneReelStatus, color = if (sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    Text(sceneReelStatus, color = if (sceneReelStatus.contains("exported") || sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
 
                                     OutlinedButton(onClick = { videoPickerLauncher.launch("video/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (videoUri == null) "Choose video" else "Choose another video") }
                                     Text(if (videoUri == null) "No source video selected" else "Source video selected", color = cyan, fontSize = 12.sp)
