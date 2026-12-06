@@ -1810,6 +1810,15 @@ private fun NovaAiApp() {
                                         Divider(color = Color(0xFF344158))
                                         Text("NOVA RESPONSE", color = cyan, fontWeight = FontWeight.Bold)
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                prompt = assistantResult.take(24_000)
+                                                selected = "Story Studio"
+                                                prefs.edit().putString("last_prompt", prompt).apply()
+                                                assistantStatus = "Story brief transferred to Story Studio. Review it, choose your character and scene count, then generate the production plan."
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Use this response as a Story Studio brief") }
                                         OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
                                         OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_Project_Bundle.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export project files as ZIP") }
                                         OutlinedButton(onClick = {
