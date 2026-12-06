@@ -180,6 +180,7 @@ private fun NovaAiApp() {
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var startSeconds by rememberSaveable { mutableStateOf("0") }
     var endSeconds by rememberSaveable { mutableStateOf("15") }
+    var imageDurationText by rememberSaveable { mutableStateOf("5") }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
     var sceneReelBusy by remember { mutableStateOf(false) }
@@ -212,7 +213,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20))
                     sceneReelStatus = if (backgroundAudioUri != null) "Scene reel MP4 exported with your selected background audio. Source clip audio is muted." else "Scene reel MP4 exported. Images display for 5 seconds; video clips play in sequence. Source clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -485,7 +486,13 @@ private fun NovaAiApp() {
                             itemsIndexed(plan) { sceneIndex, scene ->
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF141A29)), shape = RoundedCornerShape(16.dp)) {
                                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Text(scene.title, color = cyan, fontWeight = FontWeight.Bold)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text(scene.title, color = cyan, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                            Row {
+                                                TextButton(onClick = { if (sceneIndex > 0) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex - 1, item); plan = reordered } }, enabled = sceneIndex > 0) { Text("↑", color = cyan) }
+                                                TextButton(onClick = { if (sceneIndex < plan.lastIndex) { val reordered = plan.toMutableList(); val item = reordered.removeAt(sceneIndex); reordered.add(sceneIndex + 1, item); plan = reordered } }, enabled = sceneIndex < plan.lastIndex) { Text("↓", color = cyan) }
+                                            }
+                                        }
                                         Text("VISUAL DIRECTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         OutlinedTextField(value = scene.visual, onValueChange = { edited -> plan = plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(visual = edited) else item } }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("ACTION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -527,7 +534,8 @@ private fun NovaAiApp() {
                                     Text("This first editing tool cuts a selected video between the chosen start and end times. Original audio/video tracks are copied where supported; it does not yet add effects, titles, transitions or music.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
-                                    Text("Create one MP4 from the gallery assets assigned to your story scenes. Images become 5-second clips; selected videos are placed in scene order. You can add a music track or a previously exported voice-over WAV. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
+                                    Text("Create one MP4 from assigned scene media. Reorder scenes in Story Studio, set image duration, and add a music track or exported voice-over WAV. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
+                                    OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Image clip duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     Text("Assigned scene assets: ${plan.count { !it.mediaUri.isNullOrBlank() }}", color = cyan, fontSize = 12.sp)
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "Add background music / voice-over" else "Change background audio") }
                                     if (backgroundAudioUri != null) {
