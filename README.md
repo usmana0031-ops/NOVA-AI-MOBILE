@@ -1,6 +1,6 @@
 # NOVA AI Mobile
 
-Native Android filmmaking and video-editing workspace built with Kotlin, Jetpack Compose and AndroidX Media3.
+Native Android personal-AI and creative-production workspace built with Kotlin, Jetpack Compose and AndroidX Media3. The long-term product target is an owner-controlled personal AI agent that can converse, research, plan and orchestrate approved tasks, alongside a complete story-to-film, manga and video studio.
 
 ## Project status
 
@@ -31,10 +31,11 @@ This repository is an actively developed Android application. A successful GitHu
 
 ## Current limitations
 
-- AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage. A provider must be selected/configured and any cloud upload/paid usage must be explicitly approved by the owner.
+- AI image-generation code paths require provider compatibility and end-to-end verification before being treated as release-ready. A production text-to-video provider workflow is not yet verified. Do not represent prompts or imported media as generated footage. Any cloud upload or paid usage must be explicitly approved by the owner.
 - The current timeline is scene-based with separate video/music/voice-over layer previews. Video scenes can be split at the midpoint into two persistent source-time ranges and both segments are respected during MP4 export. True drag-and-drop multi-track clip placement, free-position razor editing, clip-level speed controls, keyframes and advanced transitions remain future work.
 - Per-clip audio automation and target-device waveform/export verification remain outstanding; current fades apply to the complete music and voice-over tracks.
-- Video crop supports independent edge insets and centered aspect-ratio presets; a live crop preview is not yet implemented.
+- Video crop supports independent edge insets, centered aspect-ratio presets and a live first-frame crop preview. Target-device crop accuracy still requires Motorola verification.
+- The personal assistant currently sends chat requests to one configured OpenAI-compatible endpoint and can export text/code bundles; it does not yet have general app/device control, autonomous multi-step execution, broad built-in knowledge, persistent approved long-term memory, or safe action/tool orchestration.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
 - A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys. The repository workflow currently produces a debug APK only.
 
