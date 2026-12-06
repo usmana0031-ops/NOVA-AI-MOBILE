@@ -42,7 +42,9 @@ import kotlin.coroutines.resumeWithException
 
 private class GainAudioProcessor(
     private val gain: Float,
-    private val envelope: AudioFadeEnvelope
+    private val envelope: AudioFadeEnvelope,
+    private val timelineOffsetMs: Long = 0L,
+    private val ducking: AudioDuckingEnvelope? = null
 ) : BaseAudioProcessor() {
     private var processedFrames = 0L
 
@@ -61,7 +63,9 @@ private class GainAudioProcessor(
         val outputBuffer = replaceOutputBuffer(source.remaining()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         while (source.remaining() >= frameBytes) {
             val timeMs = processedFrames * 1000L / inputAudioFormat.sampleRate
-            val frameGain = gain.coerceIn(0f, 2f) * envelope.gainAt(timeMs)
+            val timelineTimeMs = timelineOffsetMs + timeMs
+            val frameGain = gain.coerceIn(0f, 2f) * envelope.gainAt(timeMs) *
+                (ducking?.gainAt(timelineTimeMs) ?: 1f)
             repeat(channels) {
                 when (encoding) {
                     C.ENCODING_PCM_16BIT -> {
@@ -441,6 +445,11 @@ object VideoEditor {
         // Give every timeline audio clip its own sequence. Separate sequences may
         // overlap, while addGap keeps each clip at its exact timeline position.
         val audioMixPlan = editorTimeline?.let { AudioMixPlan.fromTimeline(it, timelineDurationMs) }
+        val voiceoverWindows = audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER)
+            ?.map { it.timelineStartMs to it.timelineEndMs }
+            .orEmpty()
+            .ifEmpty { if (audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER).isNullOrEmpty() && voiceoverAudio != null) listOf(0L to timelineDurationMs) else emptyList() }
+        val musicDucking = AudioDuckingEnvelope(voiceoverWindows)
         audioMixPlan?.clips?.forEachIndexed { index, clip ->
             val sourceUri = Uri.parse(clip.sourceUri)
             verifyReadableSource(sourceUri, "Audio clip ${index + 1}", listOf("audio/"))
@@ -471,7 +480,10 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(sourceRange).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(speedAudioProcessor, GainAudioProcessor(clip.gain, envelope)), emptyList()))
+                .setEffects(Effects(listOf(speedAudioProcessor, GainAudioProcessor(
+                    clip.gain, envelope, clip.timelineStartMs,
+                    if (clip.track == TimelineTrack.MUSIC) musicDucking else null
+                )), emptyList()))
                 .build()
 
             val audioSequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
@@ -493,7 +505,11 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(
+                    musicVolume.coerceIn(0f, 1f),
+                    AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)),
+                    0L, musicDucking
+                )), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem)).setIsLooping(true).build()
         }
