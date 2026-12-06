@@ -73,6 +73,25 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
 }
 
 private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f)
+private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f)
+
+private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
+    val array = JSONArray(raw ?: "[]")
+    (0 until array.length()).mapNotNull { i ->
+        val p = array.getJSONObject(i)
+        val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val duration = p.optLong("durationMs")
+        val track = runCatching { TimelineTrack.valueOf(p.optString("track")) }.getOrNull()
+        if (duration <= 0L || track !in listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER)) null else
+            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optLong("sourceStartMs").coerceIn(0L, duration - 1L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f))
+    }.take(MultiTrackTimeline.MAX_CLIPS)
+}.getOrDefault(emptyList())
+
+private fun writeAudioLayers(items: List<AudioLayerClip>): String {
+    val array = JSONArray()
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("track", p.track.name).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("sourceStartMs", p.sourceStartMs).put("gain", p.gain.toDouble())) }
+    return array.toString()
+}
 
 private fun readSoundEffects(raw: String?): List<SoundEffectClip> = runCatching {
     val array = JSONArray(raw ?: "[]")
@@ -531,6 +550,8 @@ private fun NovaAiApp() {
     var backgroundAudioUri by remember { mutableStateOf(prefs.getString("background_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
+    var audioLayers by remember { mutableStateOf(readAudioLayers(prefs.getString("audio_layers_json", "[]"))) }
+    var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
     var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
@@ -604,6 +625,22 @@ private fun NovaAiApp() {
             voiceoverAudioUri = uri
             prefs.edit().putString("voiceover_audio_uri", uri.toString()).apply()
         }
+    }
+    val musicLayersPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            AudioLayerClip("music_${System.currentTimeMillis()}_$index", TimelineTrack.MUSIC, uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} music clip(s) added." }
+        else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more music files."
+    }
+    val voiceLayersPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            AudioLayerClip("voice_${System.currentTimeMillis()}_$index", TimelineTrack.VOICEOVER, uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} voice-over clip(s) added." }
+        else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more voice-over files."
     }
     val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
@@ -1489,7 +1526,13 @@ private fun NovaAiApp() {
                                 )
                             }.getOrDefault(MultiTrackTimeline())
                             val editorTimeline = runCatching {
-                                soundEffects.fold(baseEditorTimeline) { timeline, effect ->
+                                val withAudioLayers = audioLayers.fold(baseEditorTimeline) { timeline, clip ->
+                                    val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
+                                    val sourceEnd = clip.durationMs
+                                    val start = clip.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
+                                    if (sourceEnd <= sourceStart || estimatedRuntimeMs <= start) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, gain = clip.gain))
+                                }
+                                soundEffects.fold(withAudioLayers) { timeline, effect ->
                                     val start = effect.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
                                     val sourceEnd = minOf(effect.durationMs, (estimatedRuntimeMs - start).coerceAtLeast(0L))
                                     if (sourceEnd <= 0L) timeline else timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain))
@@ -1700,6 +1743,25 @@ private fun NovaAiApp() {
                                         }
                                     }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
+                                    OutlinedButton(onClick = { musicLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple music clips") }
+                                    OutlinedButton(onClick = { voiceLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple voice-over clips") }
+                                    Text(audioLayerNotice, color = muted, fontSize = 11.sp)
+                                    audioLayers.forEachIndexed { index, clip ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (clip.track == TimelineTrack.MUSIC) Color(0xFF302817) else Color(0xFF173329))) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("${if (clip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} ${index + 1} • ${clip.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
+                                                    TextButton(onClick = { audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
+                                                }
+                                                Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = clip.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
+                                                Text("SOURCE TRIM • ${SceneTimeline.formatDuration(clip.sourceStartMs)} / ${SceneTimeline.formatDuration(clip.durationMs)}", color = muted, fontSize = 10.sp)
+                                                Slider(value = clip.sourceStartMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceStartMs = v.toLong().coerceIn(0L, clip.durationMs - 1L)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..(clip.durationMs - 1L).coerceAtLeast(1L).toFloat())
+                                                Text("GAIN • ${(clip.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = clip.gain, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(gain = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..2f)
+                                            }
+                                        }
+                                    }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
                                         AudioWaveformPreview(backgroundAudioUri!!, Color(0xFFFCD34D))
