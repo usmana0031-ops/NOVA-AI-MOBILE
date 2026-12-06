@@ -423,6 +423,8 @@ private fun NovaAiApp() {
     var titleDurationText by rememberSaveable { mutableStateOf("3") }
     var selectedLanguageTag by rememberSaveable { mutableStateOf(Locale.getDefault().toLanguageTag()) }
     var selectedVoiceName by rememberSaveable { mutableStateOf("") }
+    var characterVoiceAssignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var voiceAssignmentMenuSpeaker by remember { mutableStateOf<String?>(null) }
     var languageMenuOpen by remember { mutableStateOf(false) }
     var voiceMenuOpen by remember { mutableStateOf(false) }
     var speechStatus by rememberSaveable { mutableStateOf("Tap the microphone to dictate text.") }
@@ -1290,23 +1292,84 @@ private fun NovaAiApp() {
                                         }
                                     }
                                     Text("Only languages and voice variants installed on this phone are shown. More can be added through Android Text-to-Speech settings.", color = muted, fontSize = 11.sp)
+                                    val parsedUtterances = remember(voiceText) { CharacterVoicePlanner.build(voiceText, emptyMap()) }
+                                    val scriptSpeakers = remember(parsedUtterances) { parsedUtterances.map { it.speaker }.distinct() }
+                                    if (scriptSpeakers.isNotEmpty()) {
+                                        Text("CHARACTER VOICE CAST", color = cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text("Assign an installed voice to each speaker. Unassigned characters use the selected default voice.", color = muted, fontSize = 11.sp)
+                                        scriptSpeakers.forEach { speaker ->
+                                            Box {
+                                                OutlinedButton(onClick = { voiceAssignmentMenuSpeaker = speaker }, modifier = Modifier.fillMaxWidth(), enabled = availableVoices.isNotEmpty()) {
+                                                    Text("$speaker • ${availableVoices.firstOrNull { it.name == characterVoiceAssignments[speaker] }?.name ?: "Default voice"}")
+                                                }
+                                                DropdownMenu(expanded = voiceAssignmentMenuSpeaker == speaker, onDismissRequest = { voiceAssignmentMenuSpeaker = null }) {
+                                                    DropdownMenuItem(text = { Text("Use default voice") }, onClick = {
+                                                        characterVoiceAssignments = characterVoiceAssignments - speaker
+                                                        voiceAssignmentMenuSpeaker = null
+                                                    })
+                                                    availableVoices.forEach { voice ->
+                                                        DropdownMenuItem(text = { Text("${voice.name} • ${voice.locale.displayName}") }, onClick = {
+                                                            characterVoiceAssignments = characterVoiceAssignments + (speaker to voice.name)
+                                                            voiceAssignmentMenuSpeaker = null
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     OutlinedButton(onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth()) { Text("🎙 Speak to enter text") }
                                     Text(speechStatus, color = cyan, fontSize = 12.sp)
                                     Button(onClick = {
                                         val spoken = voiceText.ifBlank { aiResult }
                                         if (spoken.isNotBlank() && ttsReady) {
-                                            val chosenLocale = availableLocales.firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
-                                            tts.language = chosenLocale
-                                            availableVoices.firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
-                                            tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "nova_story_voice")
-                                            voiceStatus = "Speaking with the installed Android voice."
+                                            val lines = CharacterVoicePlanner.build(spoken, characterVoiceAssignments, selectedVoiceName)
+                                            if (lines.isEmpty()) {
+                                                voiceStatus = "No spoken dialogue was found."
+                                            } else {
+                                                var nextIndex = 0
+                                                val baseVoice = tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }
+                                                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                                    override fun onStart(id: String?) { }
+                                                    override fun onDone(id: String?) {
+                                                        scope.launch {
+                                                            if (nextIndex < lines.size) {
+                                                                val line = lines[nextIndex++]
+                                                                val voice = tts.voices.orEmpty().firstOrNull { it.name == line.voiceName } ?: baseVoice
+                                                                if (voice != null) {
+                                                                    tts.voice = voice
+                                                                    tts.language = voice.locale
+                                                                } else {
+                                                                    tts.language = availableLocales.firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
+                                                                }
+                                                                tts.speak(line.text, TextToSpeech.QUEUE_FLUSH, null, "nova_character_${nextIndex}")
+                                                            } else {
+                                                                voiceStatus = "Character dialogue playback completed."
+                                                            }
+                                                        }
+                                                    }
+                                                    override fun onError(id: String?) {
+                                                        scope.launch { voiceStatus = "A dialogue line could not be spoken. Check the installed voice languages." }
+                                                    }
+                                                })
+                                                nextIndex = 1
+                                                val first = lines.first()
+                                                val firstVoice = tts.voices.orEmpty().firstOrNull { it.name == first.voiceName } ?: baseVoice
+                                                if (firstVoice != null) {
+                                                    tts.voice = firstVoice
+                                                    tts.language = firstVoice.locale
+                                                } else {
+                                                    tts.language = availableLocales.firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
+                                                }
+                                                tts.speak(first.text, TextToSpeech.QUEUE_FLUSH, null, "nova_character_1")
+                                                voiceStatus = "Playing ${lines.size} dialogue line(s) with speaker voice assignments."
+                                            }
                                         } else voiceStatus = "Enter text or generate a story first."
-                                    }, enabled = ttsReady, modifier = Modifier.fillMaxWidth()) { Text("Speak story / dialogue") }
+                                    }, enabled = ttsReady, modifier = Modifier.fillMaxWidth()) { Text("Play dialogue with character voices") }
                                     OutlinedButton(onClick = { if (voiceText.isNotBlank()) { prompt = voiceText; selected = "Story Studio"; voiceStatus = "Voice text copied to Story Studio." } }, enabled = voiceText.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Use text as story idea") }
                                     OutlinedButton(onClick = { tts.stop(); voiceStatus = "Speech stopped." }, modifier = Modifier.fillMaxWidth()) { Text("Stop voice") }
                                     OutlinedButton(onClick = { voiceExportLauncher.launch("NOVA_voiceover.wav") }, enabled = ttsReady && (voiceText.isNotBlank() || plan.isNotEmpty() || aiResult.isNotBlank()), modifier = Modifier.fillMaxWidth()) { Text("Export voice-over as WAV") }
                                     Text(voiceStatus, color = if (ttsReady) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
-                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. WAV voice-over export uses the selected installed Android voice. Per-character automatic voice assignment is still a separate feature.", color = muted, fontSize = 12.sp)
+                                    Text("Uses Android speech recognition for voice input and the installed text-to-speech engine for playback. WAV voice-over export uses the selected installed Android voice. Character-wise playback uses the installed Android voices selected above; WAV export currently uses the single selected default voice.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
