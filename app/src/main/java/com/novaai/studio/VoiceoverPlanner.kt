@@ -19,6 +19,13 @@ internal object VoiceoverPlanner {
         return VoiceoverScript(text, estimate.wordCount, sections.size, estimate.durationSeconds)
     }
 
+    fun speechText(text: String): String {
+        return text.lineSequence()
+            .filterNot { it.trimStart().matches(Regex("SCENE\\s+\\d+\\s*:.*", RegexOption.IGNORE_CASE)) }
+            .joinToString("\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
     fun estimate(text: String): VoiceoverScript {
         val spokenText = text.lineSequence().filterNot { it.startsWith("SCENE ") }.joinToString(" ")
         val words = spokenText.split(Regex("\\s+")).count { token -> token.any { it.isLetterOrDigit() } }

@@ -587,7 +587,8 @@ private fun NovaAiApp() {
     }
     val voiceExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { outputUri ->
         val exportText = voiceText.ifBlank { plan.joinToString("\n\n") { scene -> "${scene.title}. ${scene.dialogue}" } }.ifBlank { aiResult }
-        if (outputUri != null && exportText.isNotBlank() && ttsReady) {
+        val speechText = VoiceoverPlanner.speechText(exportText)
+        if (outputUri != null && speechText.isNotBlank() && ttsReady) {
             val outputFile = File(context.cacheDir, "nova_voice_${System.currentTimeMillis()}.wav")
             val utteranceId = "nova_export_${System.currentTimeMillis()}"
             voiceStatus = "Rendering voice-over audio…"
@@ -610,7 +611,7 @@ private fun NovaAiApp() {
             val chosenLocale = tts.availableLanguages.orEmpty().firstOrNull { it.toLanguageTag() == selectedLanguageTag } ?: Locale.getDefault()
             tts.language = chosenLocale
             tts.voices.orEmpty().firstOrNull { it.name == selectedVoiceName }?.let { tts.voice = it }
-            if (tts.synthesizeToFile(exportText, android.os.Bundle(), outputFile, utteranceId) == TextToSpeech.ERROR) { outputFile.delete(); voiceStatus = "Audio rendering could not start." }
+            if (tts.synthesizeToFile(speechText, android.os.Bundle(), outputFile, utteranceId) == TextToSpeech.ERROR) { outputFile.delete(); voiceStatus = "Audio rendering could not start." }
         } else voiceStatus = "Enter dialogue or generate a story, then select an installed voice."
     }
     val assistantExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { outputUri ->

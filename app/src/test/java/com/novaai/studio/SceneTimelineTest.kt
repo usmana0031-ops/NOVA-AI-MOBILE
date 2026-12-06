@@ -304,3 +304,23 @@ class VoiceoverPlannerTest {
         VoiceoverPlanner.buildScript(listOf(VoiceoverScene(1, "Bad", "Text", -1)))
     }
 }
+
+    @Test
+    fun speechTextRemovesSceneLabelsButKeepsDialogueAndParagraphs() {
+        val speech = VoiceoverPlanner.speechText("SCENE 1: Opening\nNarrator: The city is quiet.\n\nSCENE 2: Reveal\nHero: I found it.")
+        assertTrue(!speech.contains("SCENE 1"))
+        assertTrue(!speech.contains("SCENE 2"))
+        assertTrue(speech.contains("Narrator: The city is quiet."))
+        assertTrue(speech.contains("Hero: I found it."))
+    }
+
+    @Test
+    fun speechTextTrimsEmptyInputAndExcessBlankLines() {
+        assertEquals("", VoiceoverPlanner.speechText("  \n  "))
+        assertEquals("First.\n\nSecond.", VoiceoverPlanner.speechText(" First.\n\n\n\nSecond. "))
+    }
+
+    @Test
+    fun speechTextDoesNotRemoveOrdinarySceneDialogue() {
+        assertEquals("The scene starts at sunrise.", VoiceoverPlanner.speechText("The scene starts at sunrise."))
+    }
