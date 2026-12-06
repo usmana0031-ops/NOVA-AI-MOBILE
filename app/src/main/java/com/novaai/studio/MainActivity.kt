@@ -1241,6 +1241,29 @@ private fun NovaAiApp() {
                                              Text("Closing title • final ${SceneTimeline.formatDuration((titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L)}", color = muted, fontSize = 11.sp)
                                          }
                                      }
+                                    if (sceneSlots.isNotEmpty()) {
+                                        Divider(color = Color(0xFF344158))
+                                        Text("MULTI-TRACK LAYERS • MIX PREVIEW", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text("Video, music and voice-over are composed as separate export tracks. Audio tracks are clipped to the estimated reel length.", color = muted, fontSize = 10.sp)
+                                        Surface(color = Color(0xFF123B4A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Text("VIDEO TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                                Text("${previewScenes.size} clips • ${SceneTimeline.formatDuration(estimatedRuntimeMs)}", color = Color(0xFF67E8F9), fontSize = 11.sp)
+                                            }
+                                        }
+                                        Surface(color = if (backgroundAudioUri != null) Color(0xFF3B2F16) else Color(0xFF202A3A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Text("MUSIC TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                                Text(if (backgroundAudioUri != null) "Looped to reel • ${(musicVolume * 100).toInt()}%" else "Not assigned", color = if (backgroundAudioUri != null) Color(0xFFFCD34D) else muted, fontSize = 11.sp)
+                                            }
+                                        }
+                                        Surface(color = if (voiceoverAudioUri != null) Color(0xFF183A2C) else Color(0xFF202A3A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Text("VOICE-OVER TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                                Text(if (voiceoverAudioUri != null) "Separate layer • ${(voiceoverVolume * 100).toInt()}%" else "Not assigned", color = if (voiceoverAudioUri != null) Color(0xFF86EFAC) else muted, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
