@@ -606,9 +606,9 @@ private fun NovaAiApp() {
         }
     }
     val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val additions = uris.mapNotNull { uri -> runCatching {
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            SoundEffectClip("sfx_${System.currentTimeMillis()}_${soundEffects.size}", uri.toString(), readAudioDurationMs(context, uri))
+            SoundEffectClip("sfx_${System.currentTimeMillis()}_${soundEffects.size}_$index", uri.toString(), readAudioDurationMs(context, uri))
         }.getOrNull() }
         if (additions.isNotEmpty()) {
             soundEffects = (soundEffects + additions).take(MultiTrackTimeline.MAX_CLIPS)
