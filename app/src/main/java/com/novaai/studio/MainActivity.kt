@@ -6,6 +6,9 @@ import android.app.Activity
 import android.speech.RecognizerIntent
 import android.net.Uri
 import android.content.Intent
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.io.File
@@ -1321,6 +1324,53 @@ private fun NovaAiApp() {
                                     Text("SUBTITLE POSITION • ${subtitleBottomPadding.toInt()} px from bottom", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Slider(value = subtitleBottomPadding, onValueChange = { subtitleBottomPadding = it; prefs.edit().putFloat("subtitle_bottom_padding", it).apply() }, valueRange = 8f..56f)
                                     Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
+                                    OutlinedButton(onClick = {
+                                        val exportScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
+                                        val sceneUris = exportScenes.mapNotNull { it.mediaUri?.let(Uri::parse) }
+                                        if (Build.VERSION.SDK_INT < 29) {
+                                            sceneReelStatus = "Direct Gallery saving requires Android 10+. Use Export scenes + audio to choose a folder."
+                                        } else if (sceneUris.isEmpty()) {
+                                            sceneReelStatus = "Assign media to at least one scene first."
+                                        } else {
+                                            sceneReelBusy = true
+                                            sceneReelStatus = "Rendering and saving to Gallery / Movies/NOVA AI…"
+                                            scope.launch {
+                                                var galleryUri: Uri? = null
+                                                try {
+                                                    val name = "NOVA_scene_reel_${System.currentTimeMillis()}.mp4"
+                                                    galleryUri = withContext(Dispatchers.IO) {
+                                                        val values = ContentValues().apply {
+                                                            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                                                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NOVA AI")
+                                                            put(MediaStore.Video.Media.IS_PENDING, 1)
+                                                        }
+                                                        context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                                                    } ?: error("Android could not create a Gallery media entry.")
+                                                    withContext(Dispatchers.IO) {
+                                                        VideoEditor.exportSceneReel(context, sceneUris, galleryUri!!, backgroundAudioUri,
+                                                            (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20),
+                                                            openingTitle.trim(), endingTitle.trim(),
+                                                            (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8),
+                                                            voiceoverAudioUri, exportScenes.map { it.durationSeconds.coerceIn(2, 20) },
+                                                            exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
+                                                            burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
+                                                            musicVolume, voiceoverVolume)
+                                                    }
+                                                    withContext(Dispatchers.IO) {
+                                                        val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                                                        context.contentResolver.update(galleryUri!!, done, null, null)
+                                                    }
+                                                    sceneReelStatus = "Saved to Gallery • Movies/NOVA AI"
+                                                } catch (e: Exception) {
+                                                    galleryUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                                                    sceneReelStatus = e.message ?: "Gallery export failed."
+                                                } finally { sceneReelBusy = false }
+                                            }
+                                        }
+                                    }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Save scene reel directly to Gallery")
+                                    }
                                     if (sceneReelBusy) {
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
                                         Text("Please keep NOVA open while the MP4 is being composed and saved.", color = muted, fontSize = 11.sp)
@@ -1356,6 +1406,48 @@ private fun NovaAiApp() {
                                     Slider(value = trimCropBottom, onValueChange = { trimCropBottom = it }, valueRange = 0f..40f)
                                     Text("Each edge is adjustable independently. At least 20% of each frame dimension is preserved.", color = muted, fontSize = 11.sp)
                                     Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && runCatching { VideoTrimRange.fromSeconds(startSeconds, endSeconds) }.isSuccess && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
+                                    OutlinedButton(onClick = {
+                                        val inputUri = videoUri
+                                        if (Build.VERSION.SDK_INT < 29) {
+                                            videoStatus = "Direct Gallery saving requires Android 10+. Use Export trimmed MP4 to choose a folder."
+                                        } else if (inputUri == null) {
+                                            videoStatus = "Choose a source video first."
+                                        } else {
+                                            videoBusy = true
+                                            videoStatus = "Trimming and saving to Gallery / Movies/NOVA AI…"
+                                            scope.launch {
+                                                var galleryUri: Uri? = null
+                                                try {
+                                                    val range = VideoTrimRange.fromSeconds(startSeconds, endSeconds)
+                                                    val name = "NOVA_edited_clip_${System.currentTimeMillis()}.mp4"
+                                                    galleryUri = withContext(Dispatchers.IO) {
+                                                        val values = ContentValues().apply {
+                                                            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                                                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NOVA AI")
+                                                            put(MediaStore.Video.Media.IS_PENDING, 1)
+                                                        }
+                                                        context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                                                    } ?: error("Android could not create a Gallery media entry.")
+                                                    withContext(Dispatchers.IO) {
+                                                        VideoEditor.trimVideo(context, inputUri, galleryUri!!, range.startMs, range.endMs,
+                                                            VideoRotation(trimRotation.toFloat()).degrees,
+                                                            VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt()))
+                                                    }
+                                                    withContext(Dispatchers.IO) {
+                                                        val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                                                        context.contentResolver.update(galleryUri!!, done, null, null)
+                                                    }
+                                                    videoStatus = "Saved to Gallery • Movies/NOVA AI"
+                                                } catch (e: Exception) {
+                                                    galleryUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                                                    videoStatus = e.message ?: "Gallery export failed."
+                                                } finally { videoBusy = false }
+                                            }
+                                        }
+                                    }, enabled = videoUri != null && runCatching { VideoTrimRange.fromSeconds(startSeconds, endSeconds) }.isSuccess && !videoBusy, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Save trimmed video directly to Gallery")
+                                    }
                                     if (videoBusy) {
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
                                         Text("Copying the selected video range. Please wait…", color = muted, fontSize = 11.sp)
