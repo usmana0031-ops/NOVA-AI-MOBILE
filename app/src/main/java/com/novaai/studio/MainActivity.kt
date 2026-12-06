@@ -177,6 +177,12 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         if (!Regex("<application").containsMatchIn(manifest)) report += "ERROR • Manifest has no application element."
         if (!Regex("<activity").containsMatchIn(manifest)) report += "WARNING • No activity declaration found in manifest."
         if (!Regex("android.intent.action.MAIN").containsMatchIn(manifest) || !Regex("android.intent.category.LAUNCHER").containsMatchIn(manifest)) report += "WARNING • No standard launcher activity intent filter detected."
+        val targetSdk = Regex("""targetSdk(?:Version)?\\s*[= ]\\s*["']?(\\d+)""").find(appBuild.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+        val launcherActivities = Regex("""<activity\\b[^>]*>.*?</activity>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .findAll(manifest).filter { Regex("android.intent.action.MAIN").containsMatchIn(it.value) && Regex("android.intent.category.LAUNCHER").containsMatchIn(it.value) }
+        if (targetSdk != null && targetSdk >= 31 && launcherActivities.any { !Regex("""android:exported\\s*=\\s*["'](true|false)["']""").containsMatchIn(it.value) }) {
+            report += "ERROR • Android 12+ target detected, but a launcher activity is missing android:exported."
+        }
     }
     if (kotlinFiles.isEmpty() && javaFiles.isEmpty()) report += "ERROR • No Kotlin or Java source files found."
     else report += "PASS • Found ${kotlinFiles.size} Kotlin and ${javaFiles.size} Java source file(s)."
@@ -224,6 +230,19 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     val dynamicVersions = Regex("""(?m)(implementation|api|runtimeOnly|testImplementation)\s*\(?\s*["'][^"']+:[^"']+:[^"']*\+["']""")
     if (dynamicVersions.containsMatchIn(appBuild.orEmpty())) {
         report += "WARNING • A dynamic '+' dependency version was detected; pin a fixed version for reproducible builds."
+    }
+    val declaredTypes = mutableMapOf<String, MutableList<String>>()
+    sourceFiles.forEach { (path, content) ->
+        val packageName = Regex("(?m)^\\\\s*package\\\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(content)?.groupValues?.get(1).orEmpty()
+        val typePattern = Regex("""(?m)^\\s*(?:(?:public|private|protected|internal|abstract|final|open|sealed|data|enum|annotation)\\s+)*(?:class|interface|object)\\s+([A-Za-z_][A-Za-z0-9_]*)""")
+        typePattern.findAll(content).forEach { match ->
+            val key = packageName + "." + match.groupValues[1]
+            declaredTypes.getOrPut(key) { mutableListOf() }.add(path)
+        }
+    }
+    val duplicateTypes = declaredTypes.filterValues { it.size > 1 }
+    duplicateTypes.forEach { (type, locations) ->
+        report += "WARNING • Duplicate type declaration '" + type + "' found in: " + locations.joinToString() + "."
     }
     val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
     val secretPatterns = listOf(
