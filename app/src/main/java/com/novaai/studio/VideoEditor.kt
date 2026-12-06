@@ -32,7 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private class SceneSubtitleOverlay(dialogue: String, durationMs: Long) : BitmapOverlay() {
+private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private val subtitleFontSizePx: Int, private val subtitleBottomPaddingPx: Int) : BitmapOverlay() {
     private data class Cue(val startUs: Long, val endUs: Long, val text: String)
     private val cues: List<Cue>
     private var bitmap: Bitmap? = null
@@ -61,7 +61,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long) : BitmapO
                     color = android.graphics.Color.WHITE
                     textAlign = Paint.Align.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    textSize = 25f
+                    textSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
                     setShadowLayer(2f, 0f, 1f, android.graphics.Color.BLACK)
                 }
                 val words = cues[cueIndex].text.split(Regex("\\s+"))
@@ -76,13 +76,14 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long) : BitmapO
                 }
                 if (line.isNotEmpty()) wrapped += line
                 val visible = wrapped.takeLast(2)
-                val lineHeight = 32f
+                val lineHeight = subtitleFontSizePx.coerceIn(18, 32).toFloat() + 7f
                 val bandHeight = visible.size * lineHeight + 24f
-                val top = 330f - bandHeight
+                val bottom = 350f - subtitleBottomPaddingPx.coerceIn(8, 56).toFloat()
+                val top = bottom - bandHeight
                 val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = android.graphics.Color.argb(205, 5, 9, 18)
                 }
-                drawingCanvas.drawRoundRect(RectF(20f, top, 620f, 342f), 14f, 14f, background)
+                drawingCanvas.drawRoundRect(RectF(20f, top, 620f, bottom), 14f, 14f, background)
                 val firstY = top + 31f
                 visible.forEachIndexed { index, value ->
                     drawingCanvas.drawText(value, 320f, firstY + index * lineHeight, paint)
@@ -174,7 +175,9 @@ object VideoEditor {
         sceneDurationsSeconds: List<Int> = emptyList(),
         sceneTransitions: List<String> = emptyList(),
         sceneDialogues: List<String> = emptyList(),
-        burnInSubtitles: Boolean = true
+        burnInSubtitles: Boolean = true,
+        subtitleFontSizePx: Int = 25,
+        subtitleBottomPaddingPx: Int = 18
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val titleFiles = mutableListOf<File>()
@@ -228,7 +231,7 @@ object VideoEditor {
             val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
             val dialogue = sceneDialogues.getOrNull(index).orEmpty()
             if (burnInSubtitles && dialogue.isNotBlank()) {
-                val subtitleOverlay = SceneSubtitleOverlay(dialogue, duration * 1000L)
+                val subtitleOverlay = SceneSubtitleOverlay(dialogue, duration * 1000L, subtitleFontSizePx, subtitleBottomPaddingPx)
                 sceneBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
             }
             editedItems += sceneBuilder.build()
