@@ -1,6 +1,7 @@
 package com.novaai.studio
 
 import android.os.Bundle
+import android.media.MediaMetadataRetriever
 import android.Manifest
 import android.app.Activity
 import android.speech.RecognizerIntent
@@ -65,7 +66,13 @@ private fun String.toAspectRatio(): Float? = when (this) {
     else -> null
 }
 
-private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
+private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
+    val requested = scene.durationSeconds.coerceIn(2, 20) * 1_000L
+    val end = scene.clipEndMs ?: Math.addExact(scene.clipStartMs, requested)
+    return (end - scene.clipStartMs).coerceIn(1L, requested)
+}
+
+private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut", val clipStartMs: Long = 0L, val clipEndMs: Long? = null)
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String, val selectedMedia: List<String> = emptyList(), val backgroundAudioUri: String? = null, val voiceoverAudioUri: String? = null, val openingTitle: String = "", val endingTitle: String = "", val titleDurationSeconds: Int = 3, val voiceText: String = "")
 private data class BundleCheck(val files: Int, val errors: List<String>, val warnings: List<String>)
 
@@ -382,7 +389,7 @@ private fun readProjects(raw: String?): List<SavedProject> {
             val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
             val scenes = (0 until sceneArray.length()).map { j ->
                 val s = sceneArray.getJSONObject(j)
-                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut")
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut", s.optLong("clipStartMs", 0L).coerceAtLeast(0L), s.optLong("clipEndMs", -1L).takeIf { it > 0L })
             }
             val mediaArray = p.optJSONArray("selectedMedia") ?: JSONArray()
             val media = (0 until mediaArray.length()).mapNotNull { mediaArray.optString(it).takeIf { value -> value.isNotBlank() } }
@@ -400,7 +407,7 @@ private fun writeProjects(projects: List<SavedProject>): String {
     val array = JSONArray()
     projects.forEach { p ->
         val scenes = JSONArray()
-        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter)) }
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter).put("clipStartMs", s.clipStartMs.coerceAtLeast(0L)).put("clipEndMs", s.clipEndMs ?: -1L)) }
         val media = JSONArray()
         p.selectedMedia.forEach { media.put(it) }
         array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt)
@@ -674,7 +681,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs })
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1196,6 +1203,66 @@ private fun NovaAiApp() {
                                             }
                                         }
                                         Text(if (assignedAsset == null) "No media linked to this scene yet." else "This scene is linked to a gallery asset and can be included in Scene Reel MP4 export.", color = muted, fontSize = 11.sp)
+                                        if (assignedAsset != null && context.contentResolver.getType(assignedAsset).orEmpty().startsWith("video/")) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val original = plan.getOrNull(sceneIndex)
+                                                    if (original == null) {
+                                                        projectNotice = "This scene is no longer on the timeline."
+                                                    } else if (plan.size >= 100) {
+                                                        projectNotice = "The 100-scene timeline limit has been reached."
+                                                    } else {
+                                                        projectNotice = "Reading source video and preparing a split…"
+                                                        scope.launch {
+                                                            try {
+                                                                val segments = withContext(Dispatchers.IO) {
+                                                                    val retriever = MediaMetadataRetriever()
+                                                                    val durationMs = try {
+                                                                        retriever.setDataSource(context, assignedAsset)
+                                                                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                                                            ?.toLongOrNull()?.takeIf { it > 0L }
+                                                                            ?: throw IllegalStateException("Could not read the source video's duration.")
+                                                                    } finally {
+                                                                        retriever.release()
+                                                                    }
+                                                                    VideoClipSplit.split(durationMs, original.durationSeconds, original.clipStartMs, original.clipEndMs)
+                                                                }
+                                                                val (firstDialogue, secondDialogue) = VideoClipSplit.splitDialogue(original.dialogue)
+                                                                val first = original.copy(
+                                                                    title = (original.title.ifBlank { "Untitled scene" } + " • Part 1").take(120),
+                                                                    dialogue = firstDialogue,
+                                                                    durationSeconds = segments.first.durationSeconds,
+                                                                    transitionAfter = "Cut",
+                                                                    clipStartMs = segments.first.startMs,
+                                                                    clipEndMs = segments.first.endMs
+                                                                )
+                                                                val second = original.copy(
+                                                                    title = (original.title.ifBlank { "Untitled scene" } + " • Part 2").take(120),
+                                                                    dialogue = secondDialogue,
+                                                                    durationSeconds = segments.second.durationSeconds,
+                                                                    clipStartMs = segments.second.startMs,
+                                                                    clipEndMs = segments.second.endMs
+                                                                )
+                                                                if (plan.getOrNull(sceneIndex) != original) {
+                                                                    throw IllegalStateException("The timeline changed before the split completed. Please try again.")
+                                                                }
+                                                                val updated = plan.toMutableList().apply {
+                                                                    removeAt(sceneIndex)
+                                                                    addAll(sceneIndex, listOf(first, second))
+                                                                }
+                                                                applySceneEdit(updated)
+                                                                projectNotice = "Video split into two independent timeline clips. Undo is available."
+                                                            } catch (error: Exception) {
+                                                                projectNotice = error.message ?: "Could not split this video clip."
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                enabled = plan.size < 100,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Split video clip at midpoint") }
+                                        }
+                                        if (projectNotice.isNotBlank()) Text(projectNotice, color = cyan, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -1323,7 +1390,7 @@ private fun NovaAiApp() {
                             val estimatedRuntimeMs = if (previewScenes.isEmpty()) 0L else runCatching {
                                 val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
                                 SceneTimeline.calculateTotalDurationMs(
-                                    sceneDurationsMs = previewScenes.map { it.durationSeconds.coerceIn(2, 20) * 1_000L },
+                                    sceneDurationsMs = previewScenes.map(::sceneTimelineDurationMs),
                                     transitions = previewScenes.map { it.transitionAfter },
                                     openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L,
                                     endingTitleDurationMs = if (endingTitle.isNotBlank()) titleMs else 0L
@@ -1542,7 +1609,7 @@ private fun NovaAiApp() {
                                                             voiceoverAudioUri, exportScenes.map { it.durationSeconds.coerceIn(2, 20) },
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
-                                                            musicVolume, voiceoverVolume, exportFrameRate)
+                                                            musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs })
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
