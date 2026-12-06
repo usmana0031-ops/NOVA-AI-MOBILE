@@ -452,13 +452,10 @@ object VideoEditor {
                     release()
                 }
             } ?: throw IllegalArgumentException("Could not read the duration of audio clip ${index + 1}.")
-            require(clip.sourceEndMs <= sourceDurationMs) {
-                "Audio clip ${index + 1} ends beyond its source file duration."
-            }
-
+            val sourceWindow = AudioSourceWindow.resolve(clip, sourceDurationMs, timelineDurationMs)
             val sourceRange = MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(clip.sourceStartMs)
-                .setEndPositionMs(clip.sourceEndMs)
+                .setStartPositionMs(sourceWindow.sourceStartMs)
+                .setEndPositionMs(sourceWindow.sourceEndMs)
                 .build()
             val speedProvider = object : SpeedProvider {
                 override fun getSpeed(presentationTimeUs: Long): Float = clip.playbackSpeed
@@ -483,7 +480,10 @@ object VideoEditor {
             if (clip.timelineStartMs > 0L) audioSequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
             audioSequence.addItem(audioItem)
             val remainingMs = timelineDurationMs - clip.timelineEndMs
-            if (remainingMs > 0L) audioSequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            if (remainingMs > 0L && !sourceWindow.loopToTimelineEnd) {
+                audioSequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            }
+            if (sourceWindow.loopToTimelineEnd) audioSequence.setIsLooping(true)
             sequences += audioSequence.build()
         }
 
