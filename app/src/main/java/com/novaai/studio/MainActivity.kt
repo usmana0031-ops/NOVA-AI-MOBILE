@@ -57,10 +57,10 @@ private fun extractAssistantFiles(response: String): Map<String, String> {
     val marker = Regex("(?s)<<<FILE:\\s*(.*?)>>>\\s*\\n(.*?)<<<END_FILE>>>")
     val files = linkedMapOf<String, String>()
     marker.findAll(response).forEach { match ->
-        val rawPath = match.groupValues[1].trim().replace('\\\\', '/')
+        val rawPath = match.groupValues[1].trim().replace('\\', '/')
         val safePath = rawPath.split('/').filter { it.isNotBlank() && it != "." && it != ".." }.joinToString("/")
         if (safePath.isNotBlank() && !safePath.startsWith("/") && safePath.length <= 180) {
-            files[safePath] = match.groupValues[2].trimEnd() + "\\n"
+            files[safePath] = match.groupValues[2].trimEnd() + "\n"
         }
     }
     if (files.isEmpty() && response.isNotBlank()) files["README_NOVA_OUTPUT.txt"] = response
