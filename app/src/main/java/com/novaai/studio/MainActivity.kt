@@ -1754,10 +1754,18 @@ private fun NovaAiApp() {
                                     }
                                     if (audioLayers.isNotEmpty()) {
                                         Text("EDIT TIMELINE • CLIP POSITIONS", color = cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                        AudioClipTimelineOverview(audioLayers, estimatedRuntimeMs) { clipId, startMs ->
-                                            audioLayers = audioLayers.map { if (it.id == clipId) it.copy(startMs = startMs) else it }
-                                            prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
-                                        }
+                                        AudioClipTimelineOverview(
+                                            clips = audioLayers,
+                                            durationMs = estimatedRuntimeMs,
+                                            onMoveClip = { clipId, startMs ->
+                                                audioLayers = audioLayers.map { if (it.id == clipId) it.copy(startMs = startMs) else it }
+                                                prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                            },
+                                            onTrimClip = { clipId, sourceStartMs, sourceEndMs ->
+                                                audioLayers = audioLayers.map { if (it.id == clipId) it.copy(sourceStartMs = sourceStartMs, sourceEndMs = sourceEndMs) else it }
+                                                prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                            }
+                                        )
                                     }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     OutlinedButton(onClick = { musicLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple music clips") }
@@ -2606,9 +2614,10 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
 }
 
 @Composable
-private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long, onMoveClip: (String, Long) -> Unit) {
+private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long, onMoveClip: (String, Long) -> Unit, onTrimClip: (String, Long, Long) -> Unit) {
     val totalDuration = durationMs.coerceAtLeast(1L)
     val moveClip by rememberUpdatedState(onMoveClip)
+    val trimClip by rememberUpdatedState(onTrimClip)
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     val scrollState = rememberScrollState()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -2660,7 +2669,33 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                             }
                                             .background(if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
                                         contentAlignment = androidx.compose.ui.Alignment.Center
-                                    ) { if (widthFraction > 0.035f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                                    ) {
+                                        if (widthFraction > 0.035f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Box(
+                                            Modifier.align(androidx.compose.ui.Alignment.CenterStart).width(7.dp).fillMaxHeight()
+                                                .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
+                                                    detectDragGestures { change, dragAmount ->
+                                                        change.consume()
+                                                        val sourceDelta = (dragAmount.x / virtualWidthPx * totalDuration * clip.playbackSpeed).toLong()
+                                                        val nextStart = (clip.sourceStartMs + sourceDelta).coerceIn(0L, clip.sourceEndMs - 100L)
+                                                        trimClip(clip.id, nextStart, clip.sourceEndMs)
+                                                    }
+                                                }
+                                                .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp))
+                                        )
+                                        Box(
+                                            Modifier.align(androidx.compose.ui.Alignment.CenterEnd).width(7.dp).fillMaxHeight()
+                                                .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
+                                                    detectDragGestures { change, dragAmount ->
+                                                        change.consume()
+                                                        val sourceDelta = (dragAmount.x / virtualWidthPx * totalDuration * clip.playbackSpeed).toLong()
+                                                        val nextEnd = (clip.sourceEndMs + sourceDelta).coerceIn(clip.sourceStartMs + 100L, clip.durationMs)
+                                                        trimClip(clip.id, clip.sourceStartMs, nextEnd)
+                                                    }
+                                                }
+                                                .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                                        )
+                                    }
                                 }
                             }
                         }
