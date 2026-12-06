@@ -72,10 +72,15 @@ class AgentTaskEngineTest {
         current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
         assertTrue(AgentTaskEngine.pause(current) is AgentPolicyResult.Blocked)
         current = (AgentTaskEngine.completeStep(current, "one", "Done") as AgentPolicyResult.Allowed).plan
+        current = (AgentTaskEngine.pause(current) as AgentPolicyResult.Allowed).plan
+        assertEquals(AgentPlanStatus.PAUSED, current.status)
+        current = (AgentTaskEngine.resume(current) as AgentPolicyResult.Allowed).plan
+        assertEquals(AgentPlanStatus.APPROVED, current.status)
         current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
         current = (AgentTaskEngine.completeStep(current, "two", "Done") as AgentPolicyResult.Allowed).plan
         assertEquals(AgentPlanStatus.COMPLETED, current.status)
-        assertTrue(current.audit.any { it.event == "STEP_SUCCEEDED" })
+        assertTrue(current.audit.any { it.event == "PLAN_PAUSED" })
+        assertTrue(current.audit.any { it.event == "PLAN_RESUMED" })
     }
     @Test fun auditLogRecordsConfirmedSuccessAndOwnerActions() {
         var current = approvedPlan()
