@@ -106,17 +106,29 @@ internal object StoryPlanner {
         }
     }
 
-    internal fun shotDirectionFor(sceneIndex: Int): String {
+    internal data class CameraShot(
+        val framing: String,
+        val lens: String,
+        val movement: String,
+        val composition: String,
+        val storyPurpose: String
+    ) {
+        fun prompt(): String = "SHOT DESIGN: $framing; $lens lens; $movement; $composition. STORY PURPOSE: $storyPurpose"
+    }
+
+    internal fun cameraShotFor(sceneIndex: Int): CameraShot {
         require(sceneIndex >= 0) { "Scene index cannot be negative." }
         return when (sceneIndex % 6) {
-            0 -> "SHOT DESIGN: wide establishing shot, eye-level camera, slow controlled push-in; reveal geography and subject scale."
-            1 -> "SHOT DESIGN: medium two-thirds shot, gentle lateral dolly; show the character interacting with the environment."
-            2 -> "SHOT DESIGN: tight facial close-up, shallow depth of field, restrained handheld drift; capture a readable emotional reaction."
-            3 -> "SHOT DESIGN: over-the-shoulder composition, deliberate rack focus from foreground clue to subject; preserve screen direction."
-            4 -> "SHOT DESIGN: smooth tracking shot following the action, motivated camera movement, clear foreground and background separation."
-            else -> "SHOT DESIGN: cinematic insert close-up of the important prop or clue, slow tilt or focus pull; make the story detail legible."
+            0 -> CameraShot("wide establishing shot", "24mm", "slow controlled push-in", "deep focus with clear foreground, subject, and background layers", "establish geography, scale, and atmosphere")
+            1 -> CameraShot("medium two-thirds shot", "35mm", "gentle lateral dolly", "subject placed off-centre with environmental context and clean headroom", "show character interaction with the environment")
+            2 -> CameraShot("tight facial close-up", "85mm", "restrained handheld drift", "shallow depth of field with eyes held in sharp focus", "capture a readable emotional reaction")
+            3 -> CameraShot("over-the-shoulder composition", "50mm", "deliberate rack focus", "foreground clue leads the eye toward the subject while preserving screen direction", "connect the character to a clue or another person")
+            4 -> CameraShot("moving tracking shot", "35mm", "smooth motivated tracking movement", "strong foreground and background separation with readable action axis", "follow movement without losing spatial clarity")
+            else -> CameraShot("insert close-up of the important prop or clue", "100mm macro", "slow tilt with a subtle focus pull", "clean isolated detail with no distracting objects", "make a story-critical object or clue legible")
         }
     }
+
+    internal fun shotDirectionFor(sceneIndex: Int): String = cameraShotFor(sceneIndex).prompt()
 
     private const val IDEA = "$" + "IDEA"
 }

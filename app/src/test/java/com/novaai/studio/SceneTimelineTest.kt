@@ -217,3 +217,37 @@ class SceneContinuityHandoffTest {
         StoryPlanner.continuityHandoffFor(2, 2)
     }
 }
+
+
+class StructuredCameraShotTest {
+    @Test
+    fun everyCameraShotHasProductionFields() {
+        (0 until 6).forEach { index ->
+            val shot = StoryPlanner.cameraShotFor(index)
+            assertTrue(shot.framing.isNotBlank())
+            assertTrue(shot.lens.isNotBlank())
+            assertTrue(shot.movement.isNotBlank())
+            assertTrue(shot.composition.isNotBlank())
+            assertTrue(shot.storyPurpose.isNotBlank())
+        }
+    }
+
+    @Test
+    fun sixShotPatternUsesDistinctFocalLengthsAndFraming() {
+        val shots = (0 until 6).map { StoryPlanner.cameraShotFor(it) }
+        assertEquals(6, shots.map { it.framing }.distinct().size)
+        assertEquals(6, shots.map { it.lens }.distinct().size)
+    }
+
+    @Test
+    fun shotPromptIncludesLensAndStoryPurpose() {
+        val prompt = StoryPlanner.shotDirectionFor(0)
+        assertTrue(prompt.contains("24mm"))
+        assertTrue(prompt.contains("STORY PURPOSE"))
+    }
+
+    @Test
+    fun shotPlanCyclesDeterministically() {
+        assertEquals(StoryPlanner.cameraShotFor(1), StoryPlanner.cameraShotFor(7))
+    }
+}
