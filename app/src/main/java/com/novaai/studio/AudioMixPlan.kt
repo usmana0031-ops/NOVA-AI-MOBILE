@@ -16,7 +16,9 @@ internal data class AudioMixClip(
     val sourceStartMs: Long,
     val sourceEndMs: Long,
     val playbackSpeed: Float,
-    val gain: Float
+    val gain: Float,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L
 ) {
     init {
         require(track != TimelineTrack.VIDEO) { "Video clips cannot be part of an audio mix." }
@@ -25,6 +27,7 @@ internal data class AudioMixClip(
         require(sourceStartMs >= 0L && sourceEndMs > sourceStartMs) { "Audio clip source range is invalid." }
         require(playbackSpeed.isFinite() && playbackSpeed in 0.25f..4f) { "Audio playback speed is invalid." }
         require(gain.isFinite() && gain in 0f..2f) { "Audio gain must be between 0 and 200 percent." }
+        require(fadeInMs >= 0L && fadeOutMs >= 0L) { "Audio fade durations cannot be negative." }
     }
 
     val durationMs: Long get() = timelineEndMs - timelineStartMs
@@ -65,7 +68,9 @@ internal data class AudioMixPlan(
                     sourceStartMs = clip.sourceStartMs,
                     sourceEndMs = clip.sourceEndMs,
                     playbackSpeed = clip.playbackSpeed,
-                    gain = clip.gain
+                    gain = clip.gain,
+                    fadeInMs = clip.fadeInMs,
+                    fadeOutMs = clip.fadeOutMs
                 )
             }
             return AudioMixPlan(durationMs, audioClips)
