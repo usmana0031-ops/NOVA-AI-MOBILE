@@ -2663,11 +2663,11 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                         .pointerInput(totalDuration, zoom, virtualWidthPx) {
                             detectDragGestures(
                                 onDragStart = { point ->
-                                    playheadMs = ((point.x / size.width.coerceAtLeast(1)) * totalDuration).toLong().coerceIn(0L, totalDuration)
+                                    playheadMs = AudioTimelineScale.positionToTime(point.x, size.width.toFloat(), totalDuration)
                                 }
                             ) { change, _ ->
                                 change.consume()
-                                playheadMs = ((change.position.x / size.width.coerceAtLeast(1)) * totalDuration).toLong().coerceIn(0L, totalDuration)
+                                playheadMs = AudioTimelineScale.positionToTime(change.position.x, size.width.toFloat(), totalDuration)
                             }
                         }
                 ) {
@@ -2691,9 +2691,9 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                             .pointerInput(clip.id, totalDuration, zoom) {
                                                 detectDragGestures { change, dragAmount ->
                                                     change.consume()
-                                                    val deltaMs = (dragAmount.x / virtualWidthPx * totalDuration).toLong()
+                                                    val deltaMs = AudioTimelineScale.pixelsToTimelineDelta(dragAmount.x, virtualWidthPx, totalDuration)
                                                     val proposed = (clip.startMs + deltaMs).coerceIn(0L, totalDuration - 1L)
-                                                    val snapped = ((proposed + 50L) / 100L) * 100L
+                                                    val snapped = AudioTimelineScale.snapTime(proposed, 100L)
                                                     moveClip(clip.id, snapped.coerceIn(0L, totalDuration - 1L))
                                                 }
                                             }
@@ -2706,7 +2706,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                                 .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
                                                     detectDragGestures { change, dragAmount ->
                                                         change.consume()
-                                                        val sourceDelta = (dragAmount.x / virtualWidthPx * totalDuration * clip.playbackSpeed).toLong()
+                                                        val sourceDelta = AudioTimelineScale.pixelsToSourceDelta(dragAmount.x, virtualWidthPx, totalDuration, clip.playbackSpeed)
                                                         val nextStart = (clip.sourceStartMs + sourceDelta).coerceIn(0L, clip.sourceEndMs - 100L)
                                                         trimClip(clip.id, nextStart, clip.sourceEndMs)
                                                     }
@@ -2718,7 +2718,7 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                                 .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
                                                     detectDragGestures { change, dragAmount ->
                                                         change.consume()
-                                                        val sourceDelta = (dragAmount.x / virtualWidthPx * totalDuration * clip.playbackSpeed).toLong()
+                                                        val sourceDelta = AudioTimelineScale.pixelsToSourceDelta(dragAmount.x, virtualWidthPx, totalDuration, clip.playbackSpeed)
                                                         val nextEnd = (clip.sourceEndMs + sourceDelta).coerceIn(clip.sourceStartMs + 100L, clip.durationMs)
                                                         trimClip(clip.id, clip.sourceStartMs, nextEnd)
                                                     }
