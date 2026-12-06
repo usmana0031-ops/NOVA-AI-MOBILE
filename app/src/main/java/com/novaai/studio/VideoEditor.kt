@@ -205,6 +205,23 @@ object VideoEditor {
         subtitleBottomPaddingPx: Int = 18
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+
+        // Preflight selected sources before creating temporary assets or starting Transformer.
+        fun verifyReadableSource(uri: Uri, label: String, allowedTypes: List<String>) {
+            val mime = context.contentResolver.getType(uri)?.lowercase()
+            require(mime != null && allowedTypes.any { mime.startsWith(it) }) {
+                "$label has an unsupported or unknown media type. Please reselect a supported file."
+            }
+            val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
+            requireNotNull(descriptor) { "$label could not be opened. Please reselect the file and try again." }
+            descriptor.use { }
+        }
+        sceneMedia.forEachIndexed { index, uri ->
+            verifyReadableSource(uri, "Scene ${index + 1}", listOf("image/", "video/"))
+        }
+        backgroundAudio?.let { verifyReadableSource(it, "Background audio", listOf("audio/")) }
+        voiceoverAudio?.let { verifyReadableSource(it, "Voice-over", listOf("audio/")) }
+
         val titleFiles = mutableListOf<File>()
         val transitionFiles = mutableListOf<File>()
         fun titleMedia(text: String): EditedMediaItem {
