@@ -39,21 +39,39 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private class GainAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
+private class GainAudioProcessor(
+    private val gain: Float,
+    private val envelope: AudioFadeEnvelope
+) : BaseAudioProcessor() {
+    private var processedFrames = 0L
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+        return if ((inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
+            inputAudioFormat.sampleRate > 0 && inputAudioFormat.channelCount > 0
+        ) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
     }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val encoding = inputAudioFormat.encoding
-        val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
+        val channels = inputAudioFormat.channelCount
+        val frameBytes = bytesPerSample * channels
         val source = inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        outputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        when (encoding) {
-            C.ENCODING_PCM_16BIT -> while (source.remaining() >= 2) {
-                val sample = source.short.toInt()
-                outputBuffer.putShort((sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+        val outputBuffer = replaceOutputBuffer(source.remaining()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        while (source.remaining() >= frameBytes) {
+            val timeMs = processedFrames * 1000L / inputAudioFormat.sampleRate
+            val frameGain = gain.coerceIn(0f, 1f) * envelope.gainAt(timeMs)
+            repeat(channels) {
+                when (encoding) {
+                    C.ENCODING_PCM_16BIT -> {
+                        val sample = source.short.toInt()
+                        outputBuffer.putShort((sample * frameGain).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                    }
+                    C.ENCODING_PCM_FLOAT -> outputBuffer.putFloat((source.float * frameGain).coerceIn(-1f, 1f))
+                }
             }
-            C.ENCODING_PCM_FLOAT -> while (source.remaining() >= 4) outputBuffer.putFloat((source.float * gain).coerceIn(-1f, 1f))
+            processedFrames++
         }
         outputBuffer.flip()
     }
@@ -406,7 +424,7 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope(timelineDurationMs, fadeInMs = 1_200L, fadeOutMs = 2_000L))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
@@ -416,7 +434,7 @@ object VideoEditor {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope(timelineDurationMs, fadeInMs = 150L, fadeOutMs = 350L))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
