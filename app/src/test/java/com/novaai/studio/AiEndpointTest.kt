@@ -11,6 +11,12 @@ class AiEndpointTest {
     @Test fun preservesAlreadyCompleteChatEndpoint() {
         assertEquals("https://example.com/v1/chat/completions", AiEndpoint.chatCompletions("https://example.com/v1/chat/completions").toString())
     }
+    @Test fun derivesImageGenerationEndpointFromVersionedBase() {
+        assertEquals("https://example.com/v1/images/generations", AiEndpoint.imageGenerations("https://example.com/v1").toString())
+    }
+    @Test fun preservesImageEndpointFromVersionedBase() {
+        assertEquals("https://example.com/v1/images/generations", AiEndpoint.imageGenerations("https://example.com/v1/images/generations").toString())
+    }
     @Test fun derivesModelsEndpointFromVersionedBase() {
         assertEquals("https://example.com/v1/models", AiEndpoint.models("https://example.com/v1").toString())
     }
