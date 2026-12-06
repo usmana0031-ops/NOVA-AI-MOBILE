@@ -20,7 +20,7 @@ class AudioLayerFadeSettingsTest {
     }
 
     @Test fun roundsFractionalPlaybackDurationUp() {
-        assertEquals(1_251L, AudioLayerFadeSettings.timelineDurationMs(0L, 1_000L, 0.8f))
+        assertEquals(1_250L, AudioLayerFadeSettings.timelineDurationMs(0L, 1_000L, 0.8f))
     }
 
     @Test fun zeroDurationClampsBothFadesToZero() {
