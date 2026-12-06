@@ -41,7 +41,7 @@ internal object AiEndpoint {
             path.endsWith("/$suffix") && (suffix == "images/generations" || suffix == "images/edits") -> path
             (path.endsWith("/images/generations") || path.endsWith("/images/edits")) &&
                 (suffix == "images/generations" || suffix == "images/edits") ->
-                path.substringBeforeLast("/") + "/$suffix"
+                path.substringBefore("/images/") + "/$suffix"
             path.endsWith("/chat/completions") -> path.removeSuffix("chat/completions") + "models"
             path.endsWith("/models") -> path.removeSuffix("models") + "chat/completions"
             else -> "$path/$suffix"
