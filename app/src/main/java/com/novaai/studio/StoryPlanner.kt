@@ -74,7 +74,8 @@ internal object StoryPlanner {
         val idea = rawPrompt.trim().removeSuffix(".").ifBlank { "an unexpected adventure" }
         val count = requestedCount.coerceIn(1, 100)
         return (0 until count).map { index ->
-            val beatIndex = ((index.toLong() * beats.size) / count).toInt().coerceAtMost(beats.lastIndex)
+            val beatIndex = if (count == 1) 0 else
+                ((index.toLong() * (beats.size - 1)) / (count - 1)).toInt().coerceIn(0, beats.lastIndex)
             val beat = beats[beatIndex]
             val chapter = index / beats.size + 1
             val sceneNumber = index + 1
@@ -83,7 +84,7 @@ internal object StoryPlanner {
             StorySceneDraft(
                 title = "SCENE $sceneNumber — ${beat.title}$chapterLabel",
                 visual = beat.visual.replace("$IDEA", idea) +
-                    " Maintain the established character appearance, location geography, props, and visual motif. Scene $sceneNumber of $count.",
+                    " Story idea: $idea. Maintain the established character appearance, location geography, props, and visual motif. Scene $sceneNumber of $count.",
                 action = beat.action.replace("$IDEA", idea) +
                     if (sceneNumber < count) " The outcome must create a concrete cause for Scene $nextNumber." else " This is the final scene; deliver a satisfying payoff.",
                 dialogue = beat.dialogue
