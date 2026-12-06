@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
-private data class AssistantMessage(val role: String, val content: String)
+data class AssistantMessage(val role: String, val content: String)
 private fun readAssistantHistory(raw: String?): List<AssistantMessage> {
     if (raw.isNullOrBlank()) return emptyList()
     return try {
