@@ -24,7 +24,7 @@ internal object AudioCrossfadePlanner {
                     if (incoming.timelineStartMs <= outgoing.timelineStartMs || incoming.timelineStartMs >= outgoing.timelineEndMs) return@incomingLoop
                     // Only crossfade when the incoming clip continues beyond the
                     // outgoing clip. A contained clip is an overlay, not a handoff.
-                    if (incoming.timelineEndMs <= outgoing.timelineEndMs) return@forEach
+                    if (incoming.timelineEndMs <= outgoing.timelineEndMs) return@incomingLoop
 
                     val overlapMs = outgoing.timelineEndMs - incoming.timelineStartMs
                     if (overlapMs > 0L) {
