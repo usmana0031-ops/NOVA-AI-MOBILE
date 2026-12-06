@@ -7,7 +7,7 @@ import java.net.URL
 internal object AiEndpoint {
     fun chatCompletions(baseUrl: String): URL = endpoint(baseUrl, "chat/completions")
     fun models(baseUrl: String): URL = endpoint(baseUrl, "models")
-    fun imageGenerations(baseUrl: String): URL = endpoint(baseUrl, "images/generations")
+    fun imageGenerations(baseUrl: String): URL = endpoint(baseUrl, "images/generations")\n    fun imageEdits(baseUrl: String): URL = endpoint(baseUrl, "images/edits")
 
     private fun endpoint(raw: String, suffix: String): URL {
         require(raw.isNotBlank()) { "Enter your AI provider HTTPS base URL." }
@@ -37,7 +37,7 @@ internal object AiEndpoint {
         val endpointPath = when {
             path.endsWith("/chat/completions") && suffix == "chat/completions" -> path
             path.endsWith("/models") && suffix == "models" -> path
-            path.endsWith("/images/generations") && suffix == "images/generations" -> path
+            path.endsWith("/$suffix") && (suffix == "images/generations" || suffix == "images/edits") -> path
             path.endsWith("/chat/completions") -> path.removeSuffix("chat/completions") + "models"
             path.endsWith("/models") -> path.removeSuffix("models") + "chat/completions"
             else -> "$path/$suffix"
