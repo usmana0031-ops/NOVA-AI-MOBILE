@@ -423,7 +423,7 @@ private fun NovaAiApp() {
     var autoModel by rememberSaveable { mutableStateOf(true) }
     var endpoint by rememberSaveable { mutableStateOf(prefs.getString("api_endpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
     var model by rememberSaveable { mutableStateOf(prefs.getString("api_model", "") ?: "") }
-    var apiKey by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf(SecureCredentialStore.read(context).orEmpty()) }
     var aiResult by rememberSaveable { mutableStateOf("") }
     var aiStatus by rememberSaveable { mutableStateOf("Not connected — enter a compatible provider's details.") }
     var busy by remember { mutableStateOf(false) }
@@ -1623,7 +1623,26 @@ private fun NovaAiApp() {
                                     }, enabled = endpoint.isNotBlank() && apiKey.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (autoModel) "Auto-discover best available model" else "Discover first available model") }
                                     Text("Model selection follows your Owner setting. Discovery contacts your provider and uses your internet connection.", color = muted, fontSize = 12.sp)
                                     Text("Use a provider that supports the OpenAI-compatible /chat/completions API. No API key is bundled. Connected generation stays blocked until you explicitly enable cloud requests in Owner controls. Check provider pricing first.", color = muted, fontSize = 12.sp)
-                                    Text("Your key is kept only in the current app session and is not saved by this version. Clear it when finished.", color = Color(0xFFFFD166), fontSize = 12.sp)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = {
+                                            try {
+                                                SecureCredentialStore.save(context, apiKey)
+                                                aiStatus = if (apiKey.isBlank()) "Saved an empty credential." else "API key encrypted and saved on this device."
+                                            } catch (e: Exception) {
+                                                aiStatus = e.message ?: "Could not securely save the API key."
+                                            }
+                                        }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Save key securely") }
+                                        OutlinedButton(onClick = {
+                                            try {
+                                                SecureCredentialStore.clear(context)
+                                                apiKey = ""
+                                                aiStatus = "Saved API key cleared from this device."
+                                            } catch (e: Exception) {
+                                                aiStatus = e.message ?: "Could not clear the saved API key."
+                                            }
+                                        }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Clear saved key") }
+                                    }
+                                    Text("The API key is encrypted with an Android Keystore AES-GCM key and stored only on this device. Saving is optional. Clear it here to remove the encrypted credential.", color = muted, fontSize = 12.sp)
                                 }
                             }
                         }
