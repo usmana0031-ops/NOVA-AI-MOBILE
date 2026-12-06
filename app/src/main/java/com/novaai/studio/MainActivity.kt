@@ -51,6 +51,24 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private data class AssistantMessage(val role: String, val content: String)
+private fun readAssistantHistory(raw: String?): List<AssistantMessage> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { i ->
+            val item = array.getJSONObject(i)
+            val role = item.optString("role")
+            val content = item.optString("content")
+            if (role in listOf("user", "assistant") && content.isNotBlank()) AssistantMessage(role, content) else null
+        }.takeLast(24)
+    } catch (_: Exception) { emptyList() }
+}
+private fun writeAssistantHistory(messages: List<AssistantMessage>): String {
+    val array = JSONArray()
+    messages.takeLast(24).forEach { array.put(JSONObject().put("role", it.role).put("content", it.content)) }
+    return array.toString()
+}
 private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
     if (raw.isNullOrBlank()) return emptyList()
@@ -198,6 +216,7 @@ private fun NovaAiApp() {
     var sceneReelBusy by remember { mutableStateOf(false) }
     var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
     var assistantPrompt by rememberSaveable { mutableStateOf("") }
+    var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
@@ -635,10 +654,15 @@ private fun NovaAiApp() {
                                         assistantResult = ""
                                         scope.launch {
                                             try {
-                                                assistantResult = withContext(Dispatchers.IO) {
-                                                    AiClient.assistantReply(endpoint, model, apiKey, assistantPrompt)
+                                                val userMessage = assistantPrompt.trim()
+                                                val previousHistory = assistantHistory
+                                                val reply = withContext(Dispatchers.IO) {
+                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory)
                                                 }
-                                                assistantStatus = "Response ready. Review it before using or running any code."
+                                                assistantResult = reply
+                                                assistantHistory = (previousHistory + listOf(AssistantMessage("user", userMessage), AssistantMessage("assistant", reply))).takeLast(24)
+                                                prefs.edit().putString("assistant_history", writeAssistantHistory(assistantHistory)).apply()
+                                                assistantStatus = "Response ready. Conversation saved on this device."
                                             } catch (e: Exception) {
                                                 assistantStatus = e.message ?: "Assistant request failed. Check provider settings."
                                             } finally { assistantBusy = false }
@@ -647,6 +671,25 @@ private fun NovaAiApp() {
                                         Text(if (assistantBusy) "NOVA is thinking…" else "Ask NOVA")
                                     }
                                     Text(assistantStatus, color = if (assistantResult.isNotBlank()) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
+                                    if (assistantHistory.isNotEmpty()) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("RECENT CONVERSATION", color = cyan, fontWeight = FontWeight.Bold)
+                                            TextButton(onClick = {
+                                                assistantHistory = emptyList()
+                                                assistantResult = ""
+                                                prefs.edit().remove("assistant_history").apply()
+                                                assistantStatus = "Conversation cleared from this device."
+                                            }) { Text("Clear chat", color = Color(0xFFFCA5A5)) }
+                                        }
+                                        assistantHistory.takeLast(8).forEach { message ->
+                                            Card(colors = CardDefaults.cardColors(containerColor = if (message.role == "user") Color(0xFF24334B) else Color(0xFF101827))) {
+                                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(if (message.role == "user") "YOU" else "NOVA", color = if (message.role == "user") Color(0xFF93C5FD) else cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                    SelectionContainer { Text(message.content, color = Color.White, fontSize = 12.sp) }
+                                                }
+                                            }
+                                        }
+                                    }
                                     if (assistantResult.isNotBlank()) {
                                         Divider(color = Color(0xFF344158))
                                         Text("NOVA RESPONSE", color = cyan, fontWeight = FontWeight.Bold)
