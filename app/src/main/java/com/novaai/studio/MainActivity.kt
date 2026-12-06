@@ -477,6 +477,10 @@ private fun NovaAiApp() {
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
+    var musicFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_in_seconds", 1.2f).coerceIn(0f, 8f)) }
+    var musicFadeOutSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_out_seconds", 2f).coerceIn(0f, 8f)) }
+    var voiceFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("voice_fade_in_seconds", 0.15f).coerceIn(0f, 5f)) }
+    var voiceFadeOutSeconds by remember { mutableFloatStateOf(prefs.getFloat("voice_fade_out_seconds", 0.35f).coerceIn(0f, 5f)) }
     var openingTitle by rememberSaveable { mutableStateOf(prefs.getString("opening_title", "") ?: "") }
     var endingTitle by rememberSaveable { mutableStateOf(prefs.getString("ending_title", "") ?: "") }
     var titleDurationText by rememberSaveable { mutableStateOf("3") }
@@ -681,7 +685,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs })
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds)
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1563,6 +1567,18 @@ private fun NovaAiApp() {
                                         Text("VOICE-OVER LEVEL • ${(voiceoverVolume * 100).toInt()}%", color = Color(0xFF67E8F9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Slider(value = voiceoverVolume, onValueChange = { voiceoverVolume = it; prefs.edit().putFloat("voiceover_volume", it).apply() }, valueRange = 0f..1f)
                                     }
+                                    if (backgroundAudioUri != null) {
+                                        Text("MUSIC FADE IN • ${musicFadeInSeconds} sec", color = Color(0xFFFCD34D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = musicFadeInSeconds, onValueChange = { musicFadeInSeconds = it; prefs.edit().putFloat("music_fade_in_seconds", it).apply() }, valueRange = 0f..8f)
+                                        Text("MUSIC FADE OUT • ${musicFadeOutSeconds} sec", color = Color(0xFFFCD34D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = musicFadeOutSeconds, onValueChange = { musicFadeOutSeconds = it; prefs.edit().putFloat("music_fade_out_seconds", it).apply() }, valueRange = 0f..8f)
+                                    }
+                                    if (voiceoverAudioUri != null) {
+                                        Text("VOICE FADE IN • ${voiceFadeInSeconds} sec", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = voiceFadeInSeconds, onValueChange = { voiceFadeInSeconds = it; prefs.edit().putFloat("voice_fade_in_seconds", it).apply() }, valueRange = 0f..5f)
+                                        Text("VOICE FADE OUT • ${voiceFadeOutSeconds} sec", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = voiceFadeOutSeconds, onValueChange = { voiceFadeOutSeconds = it; prefs.edit().putFloat("voice_fade_out_seconds", it).apply() }, valueRange = 0f..5f)
+                                    }
                                     if (backgroundAudioUri != null && voiceoverAudioUri != null) {
                                         Text("Voice-forward mix: music is quieter by default.", color = muted, fontSize = 11.sp)
                                     }
@@ -1609,7 +1625,7 @@ private fun NovaAiApp() {
                                                             voiceoverAudioUri, exportScenes.map { it.durationSeconds.coerceIn(2, 20) },
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
-                                                            musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs })
+                                                            musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds)
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
