@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "nova-ai-completion" ]
+    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
