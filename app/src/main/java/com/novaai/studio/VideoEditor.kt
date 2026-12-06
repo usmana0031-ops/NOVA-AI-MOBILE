@@ -96,10 +96,12 @@ object VideoEditor {
         endingTitle: String = "",
         titleDurationSeconds: Int = 3,
         voiceoverAudio: Uri? = null,
-        sceneDurationsSeconds: List<Int> = emptyList()
+        sceneDurationsSeconds: List<Int> = emptyList(),
+        sceneTransitions: List<String> = emptyList()
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val titleFiles = mutableListOf<File>()
+        val transitionFiles = mutableListOf<File>()
         fun titleMedia(text: String): EditedMediaItem {
             val file = File(context.cacheDir, "nova_title_${System.currentTimeMillis()}_${titleFiles.size}.png")
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
@@ -128,16 +130,31 @@ object VideoEditor {
         }
         val editedItems = mutableListOf<EditedMediaItem>()
         if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
-        editedItems += sceneMedia.mapIndexed { index, uri ->
+        sceneMedia.forEachIndexed { index, uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
             val duration = sceneDurationsSeconds.getOrNull(index)?.coerceIn(2, 20) ?: imageDurationSeconds.coerceIn(2, 20)
             val mediaItem = if (mime.startsWith("image/")) {
-                MediaItem.Builder().setUri(uri)
-                    .setImageDurationMs(duration * 1000L).build()
+                MediaItem.Builder().setUri(uri).setImageDurationMs(duration * 1000L).build()
             } else {
                 MediaItem.Builder().setUri(uri).build()
             }
-            EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
+            editedItems += EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
+            val transition = sceneTransitions.getOrNull(index) ?: "Cut"
+            val pauseMs = when (transition) {
+                "Black pause 0.4s" -> 400L
+                "Black pause 0.8s" -> 800L
+                else -> 0L
+            }
+            if (pauseMs > 0L && index < sceneMedia.lastIndex) {
+                val file = File(context.cacheDir, "nova_transition_${System.currentTimeMillis()}_${index}.png")
+                val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+                Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+                transitionFiles += file
+                val transitionItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(pauseMs).build()
+                editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(30).setRemoveAudio(true).build()
+            }
         }
         if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         val sequences = mutableListOf(
@@ -182,6 +199,7 @@ object VideoEditor {
         } finally {
             tempFile.delete()
             titleFiles.forEach { it.delete() }
+            transitionFiles.forEach { it.delete() }
         }
     }
 
