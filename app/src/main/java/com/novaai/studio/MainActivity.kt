@@ -540,6 +540,7 @@ private fun NovaAiApp() {
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var startSeconds by rememberSaveable { mutableStateOf("0") }
     var endSeconds by rememberSaveable { mutableStateOf("15") }
+    var trimRotation by rememberSaveable { mutableStateOf("0") }
     var imageDurationText by rememberSaveable { mutableStateOf("5") }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
@@ -606,7 +607,7 @@ private fun NovaAiApp() {
             scope.launch {
                 try {
                     val range = VideoTrimRange.fromSeconds(startSeconds, endSeconds)
-                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs) }
+                    withContext(Dispatchers.IO) { VideoEditor.trimVideo(context, inputUri, outputUri, range.startMs, range.endMs, VideoRotation(trimRotation.toFloat()).degrees) }
                     videoStatus = "MP4 export completed. Find it in the folder you selected."
                 } catch (e: Exception) {
                     videoStatus = e.message ?: "Export failed. Check the video and time range."
@@ -1276,6 +1277,14 @@ private fun NovaAiApp() {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(value = startSeconds, onValueChange = { startSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("Start (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                         OutlinedTextField(value = endSeconds, onValueChange = { endSeconds = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("End (seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    }
+                                    Text("ROTATE OUTPUT", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("0", "90", "180", "270").forEach { degrees ->
+                                            OutlinedButton(onClick = { trimRotation = degrees }, modifier = Modifier.weight(1f)) {
+                                                Text(if (trimRotation == degrees) "✓ $degrees°" else "$degrees°")
+                                            }
+                                        }
                                     }
                                     Button(onClick = { videoExportLauncher.launch("NOVA_edited_clip.mp4") }, enabled = videoUri != null && runCatching { VideoTrimRange.fromSeconds(startSeconds, endSeconds) }.isSuccess && !videoBusy, modifier = Modifier.fillMaxWidth()) { Text(if (videoBusy) "Exporting…" else "Export trimmed MP4") }
                                     if (videoBusy) {
