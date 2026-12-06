@@ -9,6 +9,8 @@ import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +53,20 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private fun extractAssistantFiles(response: String): Map<String, String> {
+    val marker = Regex("(?s)<<<FILE:\\s*(.*?)>>>\\s*\\n(.*?)<<<END_FILE>>>")
+    val files = linkedMapOf<String, String>()
+    marker.findAll(response).forEach { match ->
+        val rawPath = match.groupValues[1].trim().replace('\\\\', '/')
+        val safePath = rawPath.split('/').filter { it.isNotBlank() && it != "." && it != ".." }.joinToString("/")
+        if (safePath.isNotBlank() && !safePath.startsWith("/") && safePath.length <= 180) {
+            files[safePath] = match.groupValues[2].trimEnd() + "\\n"
+        }
+    }
+    if (files.isEmpty() && response.isNotBlank()) files["README_NOVA_OUTPUT.txt"] = response
+    return files
+}
+
 data class AssistantMessage(val role: String, val content: String)
 private fun readAssistantHistory(raw: String?): List<AssistantMessage> {
     if (raw.isNullOrBlank()) return emptyList()
@@ -295,6 +311,23 @@ private fun NovaAiApp() {
                     ?: throw IllegalStateException("Could not open the selected file destination.")
                 assistantStatus = "Assistant output saved to your selected file."
             } catch (e: Exception) { assistantStatus = e.message ?: "Could not save assistant output." }
+        }
+    }
+    val assistantZipExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { outputUri ->
+        if (outputUri != null && assistantResult.isNotBlank()) {
+            try {
+                val files = extractAssistantFiles(assistantResult)
+                context.contentResolver.openOutputStream(outputUri)?.use { raw ->
+                    ZipOutputStream(raw).use { zip ->
+                        files.forEach { (path, content) ->
+                            zip.putNextEntry(ZipEntry(path))
+                            zip.write(content.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
+                        }
+                    }
+                } ?: throw IllegalStateException("Could not open the selected ZIP destination.")
+                assistantStatus = "Project bundle exported: ${files.size} file(s)."
+            } catch (e: Exception) { assistantStatus = e.message ?: "Could not create project ZIP." }
         }
     }
     val subtitleExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { outputUri ->
@@ -695,6 +728,8 @@ private fun NovaAiApp() {
                                         Text("NOVA RESPONSE", color = cyan, fontWeight = FontWeight.Bold)
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
                                         OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
+                                        OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_Project_Bundle.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export project files as ZIP") }
+                                        Text("Multi-file projects use <<<FILE: relative/path>>> ... <<<END_FILE>>> markers. Unmarked replies export as a README text file.", color = muted, fontSize = 11.sp)
                                     }
                                     Text("Safety: cloud requests use your configured provider and may cost money. The existing owner approval switch must be ON. NOVA will not silently install software, spend money or run external actions.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                 }
