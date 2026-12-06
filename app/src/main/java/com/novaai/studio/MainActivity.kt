@@ -442,6 +442,8 @@ private fun NovaAiApp() {
     var imageStatus by rememberSaveable { mutableStateOf("Ready. Image generation may incur provider charges.") }
     var imageBusy by remember { mutableStateOf(false) }
     var confirmImageGeneration by remember { mutableStateOf(false) }
+    var confirmSceneImageIndex by remember { mutableStateOf<Int?>(null) }
+    var sceneImageStatus by rememberSaveable { mutableStateOf("Generated scene images will be assigned directly to their timeline scenes.") }
     var characters by remember { mutableStateOf(readCharacters(prefs.getString("characters_json", "[]"))) }
     var selectedCharacterName by rememberSaveable { mutableStateOf(prefs.getString("selected_character_name", "") ?: "") }
     var characterMenuOpen by remember { mutableStateOf(false) }
@@ -1157,6 +1159,12 @@ private fun NovaAiApp() {
                                         OutlinedTextField(value = scene.action, onValueChange = { edited -> applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(action = edited) else item }) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                                         Text("DIALOGUE / NARRATION", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         OutlinedTextField(value = scene.dialogue, onValueChange = { edited -> applySceneEdit(plan.mapIndexed { i, item -> if (i == sceneIndex) item.copy(dialogue = edited) else item }) }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                        OutlinedButton(
+                                            onClick = { confirmSceneImageIndex = sceneIndex },
+                                            enabled = allowPaid && !imageBusy && endpoint.isNotBlank() && imageModel.isNotBlank() && apiKey.isNotBlank(),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text(if (imageBusy && confirmSceneImageIndex == sceneIndex) "Generating scene image…" else "Generate AI image for this scene") }
+                                        Text(if (scene.mediaUri.isNullOrBlank()) "No generated image assigned yet." else "Scene has an assigned media asset.", color = muted, fontSize = 10.sp)
                                         var assetMenuOpen by remember(sceneIndex) { mutableStateOf(false) }
                                         val assignedAsset = selectedMedia.firstOrNull { it.toString() == scene.mediaUri }
                                         Text("SCENE MEDIA", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -1180,6 +1188,122 @@ private fun NovaAiApp() {
                                         Text(if (assignedAsset == null) "No media linked to this scene yet." else "This scene is linked to a gallery asset and can be included in Scene Reel MP4 export.", color = muted, fontSize = 11.sp)
                                     }
                                 }
+                            }
+                            item {
+                                if (confirmSceneImageIndex != null) {
+                                    val targetIndex = confirmSceneImageIndex!!.coerceIn(0, (plan.size - 1).coerceAtLeast(0))
+                                    val targetScene = plan.getOrNull(targetIndex)
+                                    val selectedCharacter = characters.firstOrNull { it.name == selectedCharacterName }
+                                    val referenceUriText = selectedCharacter?.imageUri?.takeIf { it.isNotBlank() }
+                                        ?: characterImageUri.takeIf { it.isNotBlank() }
+                                    AlertDialog(
+                                        onDismissRequest = { if (!imageBusy) confirmSceneImageIndex = null },
+                                        title = { Text("Approve scene image generation?") },
+                                        text = { Text(
+                                            "Generate an image for ${targetScene?.title ?: "this scene"}. " +
+                                                (if (referenceUriText != null) "The saved character reference image and scene prompt will be uploaded to your configured provider. " else "The scene prompt and character description will be sent to your configured provider. ") +
+                                                "Cloud generation may incur charges. Your approval is required for this request."
+                                        ) },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                val sceneToRender = targetScene
+                                                confirmSceneImageIndex = null
+                                                if (sceneToRender == null) {
+                                                    sceneImageStatus = "Selected scene no longer exists."
+                                                } else {
+                                                    imageBusy = true
+                                                    sceneImageStatus = "Generating ${sceneToRender.title}…"
+                                                    scope.launch {
+                                                        val result = runCatching {
+                                                            val profile = characters.firstOrNull { it.name == selectedCharacterName }
+                                                            val characterName = profile?.name ?: heroName
+                                                            val characterDescription = profile?.description ?: heroDescription
+                                                            val requestPrompt = MediaPromptPlanner.sceneImage(
+                                                                characterName, characterDescription,
+                                                                sceneToRender.title, sceneToRender.visual,
+                                                                sceneToRender.action, "cinematic, high-detail, consistent storyboard film still"
+                                                            )
+                                                            withContext(Dispatchers.IO) {
+                                                                val referenceText = profile?.imageUri?.takeIf { it.isNotBlank() }
+                                                                    ?: characterImageUri.takeIf { it.isNotBlank() }
+                                                                if (referenceText.isNullOrBlank()) {
+                                                                    AiMediaClient.generateImage(endpoint, imageModel.trim(), apiKey, requestPrompt)
+                                                                } else {
+                                                                    val referenceUri = Uri.parse(referenceText)
+                                                                    val mimeType = context.contentResolver.getType(referenceUri)?.lowercase(Locale.ROOT)
+                                                                        ?: throw IllegalStateException("Could not identify the saved character reference image type.")
+                                                                    require(mimeType in setOf("image/png", "image/jpeg", "image/webp")) {
+                                                                        "Character reference must be PNG, JPEG or WebP."
+                                                                    }
+                                                                    val referenceBytes = context.contentResolver.openInputStream(referenceUri)?.use { input ->
+                                                                        val output = ByteArrayOutputStream()
+                                                                        val buffer = ByteArray(8192)
+                                                                        while (true) {
+                                                                            val count = input.read(buffer)
+                                                                            if (count < 0) break
+                                                                            require(output.size() + count <= ImageEditMultipart.MAX_IMAGE_BYTES) {
+                                                                                "Character reference exceeds the 15 MB upload safety limit."
+                                                                            }
+                                                                            output.write(buffer, 0, count)
+                                                                        }
+                                                                        output.toByteArray()
+                                                                    } ?: throw IllegalStateException("Could not read the saved character reference image.")
+                                                                    require(referenceBytes.isNotEmpty()) { "Saved character reference image is empty." }
+                                                                    val extension = when (mimeType) {
+                                                                        "image/png" -> "png"
+                                                                        "image/jpeg" -> "jpg"
+                                                                        else -> "webp"
+                                                                    }
+                                                                    AiMediaClient.generateImageWithReference(
+                                                                        endpoint, imageModel.trim(), apiKey,
+                                                                        "Use this as the character identity reference. Preserve recognisable identity, hairstyle, skin tone, age appearance, clothing and distinctive features. Compose the following scene around the same character: $requestPrompt",
+                                                                        referenceBytes, mimeType, "nova_scene_character.$extension"
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        result.onSuccess { bytes ->
+                                                            val saveResult = runCatching {
+                                                                withContext(Dispatchers.IO) {
+                                                                    val values = ContentValues().apply {
+                                                                        put(MediaStore.Images.Media.DISPLAY_NAME, "NOVA_SCENE_${targetIndex + 1}_${System.currentTimeMillis()}.png")
+                                                                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                                                        if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NOVA AI/Scenes")
+                                                                    }
+                                                                    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                                                        ?: throw IllegalStateException("Could not create a Gallery image entry.")
+                                                                    try {
+                                                                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                                                            ?: throw IllegalStateException("Could not open Gallery image output.")
+                                                                        uri
+                                                                    } catch (error: Exception) {
+                                                                        context.contentResolver.delete(uri, null, null)
+                                                                        throw error
+                                                                    }
+                                                                }
+                                                            }
+                                                            saveResult.onSuccess { uri ->
+                                                                selectedMedia = (selectedMedia + uri).distinct().take(40)
+                                                                applySceneEdit(plan.mapIndexed { i, item ->
+                                                                    if (i == targetIndex) item.copy(mediaUri = uri.toString()) else item
+                                                                })
+                                                                sceneImageStatus = "Scene image saved to Gallery and assigned to ${sceneToRender.title}."
+                                                            }.onFailure { error ->
+                                                                sceneImageStatus = "Image generated, but Gallery save failed: ${error.message ?: "unknown error"}"
+                                                            }
+                                                        }.onFailure { error ->
+                                                            sceneImageStatus = error.message ?: "Scene image generation failed. Check provider support."
+                                                        }
+                                                        imageBusy = false
+                                                    }
+                                                }
+                                            }, enabled = !imageBusy) { Text("Approve and generate") }
+                                        },
+                                        dismissButton = { TextButton(onClick = { confirmSceneImageIndex = null }) { Text("Cancel") } }
+                                    )
+                                }
+                                Text(sceneImageStatus, color = cyan, fontSize = 11.sp)
+                                if (!allowPaid) Text("Enable cloud AI requests in Owner Control Center to unlock generation.", color = Color(0xFFFFD166), fontSize = 11.sp)
                             }
                         }
                     }
