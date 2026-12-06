@@ -23,6 +23,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.Crop
 import androidx.media3.common.util.Size
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -154,9 +155,10 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f) {
+    suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, cropPercent: Int = 0) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
+        val crop = VideoCrop(cropPercent)
         val mime = context.contentResolver.getType(input)?.lowercase()
         require(mime?.startsWith("video/") == true) { "Select a supported video file." }
         context.contentResolver.openAssetFileDescriptor(input, "r")?.use { }
@@ -171,7 +173,7 @@ object VideoEditor {
             .build()
         val item = EditedMediaItem.Builder(
             MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
-        ).setEffects(Effects(emptyList(), listOf(rotationEffect))).build()
+        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(crop.left, crop.right, crop.bottom, crop.top)))).build()
         val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
         val composition = Composition.Builder(listOf(sequence)).build()
         val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
