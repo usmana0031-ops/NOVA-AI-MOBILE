@@ -42,6 +42,12 @@ internal class AgentToolRegistry private constructor(
         val step = plan.steps.firstOrNull { it.id == stepId }
             ?: throw IllegalArgumentException("Unknown task step.")
         require(step.status == AgentStepStatus.RUNNING) { "Task step has not been authorized." }
+        require(plan.grantedPermissions.containsAll(step.tool.requiredPermissions)) {
+            "Required permission is missing or was revoked."
+        }
+        if (step.tool.requiresFreshOwnerApproval) {
+            require(stepId in plan.individuallyApprovedSteps) { "This action has not received separate owner approval." }
+        }
         val registered = tools[step.tool.id]
             ?: throw IllegalArgumentException("Tool is not registered: ${step.tool.id}")
         require(registered.policy == step.tool) { "Task tool policy does not match the registered tool." }
