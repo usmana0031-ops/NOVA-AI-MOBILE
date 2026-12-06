@@ -2,17 +2,17 @@
 
 ## Product target
 
-Deliver a stable, native Android filmmaking workspace for the app owner's Motorola Edge Plus, with a polished and accessible UI, reliable offline project editing, optional owner-approved cloud AI, and honest capability boundaries. The app must not label imported footage as AI-generated or imply that an unavailable provider/model is working.
+Deliver NOVA AI as an owner-controlled personal AI agent and creative-production studio for the app owner's Motorola Edge Plus. It must converse naturally, understand a title or story, create a complete screenplay and production plan, and—after the owner's approval—coordinate available image, video, voice, sound, manga, editing and export tools. It must also help with research, writing, coding and other supported tasks through a permissioned tool system. Offline-first functions remain available without network; cloud models are optional and require explicit owner approval. Never imply that an unavailable provider/model, unsupported action or unverified generation is working.
 
 A 10/10 release means every shipped control works, failures are recoverable, privacy/cost boundaries are explicit, and the release passes the acceptance gates below. It does not mean unlimited free cloud generation or guaranteed identity-consistent generative video.
 
 ## Non-negotiable product principles
 
 - Native Android; no WebView-based replacement.
-- Offline-first for project creation, editing, local media, voice features supported by Android, and workspace backup/restore.
+- Offline-first for project creation, local planning, editing, local media, supported Android voice features, conversation history and workspace backup/restore.
 - Cloud AI is optional, provider-configured, owner-approved, and clearly marked as potentially chargeable.
 - No API keys, signing keys, passwords, or private media committed to Git.
-- Never claim AI video generation, arbitrary code execution, or remote builds unless the complete real integration is present and tested.
+- Never claim AI video generation, autonomous task execution, arbitrary code execution, cross-app/device control, self-learning model updates, or remote builds unless the complete real integration is present and tested.
 - Preserve existing working features and migrate data safely.
 
 ## Work phases and acceptance gates
@@ -23,42 +23,49 @@ A 10/10 release means every shipped control works, failures are recoverable, pri
 - Confirm package identity, SDK levels, dependency versions, permissions, backup behavior, and CI reproducibility.
 - Acceptance: clean CI build and all existing tests pass; no secrets in tracked files.
 
-### Phase 1 — Architecture and reliability
+### Phase 1 — Personal AI agent foundation
+- Replace the single chat-only assistant flow with a modular agent core: conversation, task planner, capability registry, tool router, execution state, cancellation and audit log.
+- Add owner-defined permission tiers: local/read-only, create/edit project, external network, publish/share, destructive action and paid usage. Require a fresh confirmation for sensitive, external, paid or irreversible actions.
+- Add explicit task plans with preview/approval, progress, per-step results, retry, stop and rollback where possible. Never claim a task is complete until its tool reports success.
+- Add user-approved memory: retain selected preferences/project context, allow review/edit/forget controls, and do not silently train or modify the underlying model.
+- Acceptance: a mocked multi-step task can be planned, approved, cancelled, audited and safely resumed; blocked actions cannot bypass owner policy.
+
+### Phase 2 — Architecture and reliability
 - Split the oversized activity into feature screens/components and state holders without changing user data formats.
 - Add lifecycle-safe asynchronous work, loading/error/empty states, cancellation, and recoverable media/export failures.
 - Add UI/instrumentation tests for navigation and critical workflows.
 - Acceptance: no main-thread media/network work; rotation/process recreation does not silently lose saved projects; core flows are test-covered.
 
-### Phase 2 — Story and character workflow
+### Phase 3 — Story and character workflow
 - Complete story-to-script, scene planning, dialogue, shot list, and editable scene ordering.
 - Add character reference management, per-scene character assignment, reusable visual descriptions, and continuity warnings.
 - Clearly distinguish prompt-based continuity assistance from guaranteed visual identity.
 - Acceptance: a sample short film can be planned, saved, reopened, and exported as a scene plan entirely offline.
 
-### Phase 3 — AI provider integration
+### Phase 4 — AI model and media provider integration
 - Implement provider capability discovery and explicit model selection/fallback based on supported task, availability, and cost.
 - Support image generation/editing only through a configured compatible provider; add request timeout, retry/backoff, response validation, cancellation, and upload/usage consent.
 - Add real text-to-video integration only where a compatible provider is configured; show provider/model/status and never substitute a still image while claiming video.
 - Acceptance: integration tests with mocked providers pass; live provider smoke tests are opt-in and clearly disclose possible charges.
 
-### Phase 4 — Professional editor
+### Phase 5 — Professional editor
 - Retain the current scene-reel workflow and add true clip-level multi-track timeline, drag/reorder, split, trim handles, snapping, audio waveform/levels, fades, aspect-ratio presets, preview, and undo/redo.
 - Add transitions/effects only where the export pipeline can render them correctly.
 - Keep export progress, cancellation, validation, and output recovery robust.
 - Acceptance: a mixed video/image/audio project previews and exports correctly at supported settings; output is playable and validated on device.
 
-### Phase 5 — Voice and audio
+### Phase 6 — Voice, audio and manga studio
 - Improve voice assignment, narration preview, per-scene audio, music/SFX placement, gain, fades, and synchronization.
 - Make unavailable TTS voices/languages explicit.
 - Acceptance: exported narration/music mix is synchronized, audible, and does not clip on test fixtures.
 
-### Phase 6 — Workspace, privacy, and owner controls
+### Phase 7 — Workspace, privacy, and owner controls
 - Verify versioned backup/restore, merge conflict behavior, archive path/size defenses, and media integrity.
 - Review Android Auto Backup and encrypted credential restore semantics; never export provider secrets in plain text.
 - Add clear cloud consent, provider credential management, data deletion, and storage usage information.
 - Acceptance: backup round-trip and interrupted-restore tests pass; secrets are not present in archives/logs.
 
-### Phase 7 — Build and release
+### Phase 8 — Build and release
 - Make CI reproducible from a clean checkout; include unit tests, lint/static checks, APK build, and artifact retention.
 - Add release signing through owner-provided GitHub secrets only; never request or commit signing material in chat/repository.
 - Test on Motorola Edge Plus plus emulator/API matrix, low-storage, large media, no-network, and permission-denial cases.
@@ -80,8 +87,9 @@ The project is complete only when:
 
 - True drag-and-drop multi-track placement, clip-level keyframe/speed controls, and live crop preview. Midpoint video splitting is implemented with persistent source ranges and export integration.
 - Source-decoded audio waveform previews for background music and voice-over, plus adjustable export-level fade-in/fade-out envelopes; per-clip audio automation and on-device waveform/export verification remain outstanding.
-- Live crop preview; aspect-ratio presets are now implemented for trim exports.
-- Integrated AI image/video generation providers are not yet complete; verify any partial UI/API code before describing these capabilities as shipped.
+- Live crop preview and aspect-ratio presets are implemented in source; Motorola device verification remains outstanding.
+- End-to-end AI image generation, text-to-video generation, manga panel/sequence generation and multi-provider capability discovery need implementation and live smoke tests. Do not label partially implemented provider UI as a completed feature.
+- The Personal AI tab is currently a provider-backed chat and text/code export flow; multi-step tool orchestration, safe app actions, broad task execution and owner-approved persistent memory are not implemented.
 - Remote build execution and arbitrary code execution are not implemented.
 - Target-device playback/export and signed release validation remain outstanding.
 - README build instructions must match the actual CI/tooling setup; no Gradle wrapper is currently tracked.
