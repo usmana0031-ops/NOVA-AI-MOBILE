@@ -6,14 +6,14 @@ import java.net.URL
 
 object AiClient {
     fun generateStory(baseUrl: String, model: String, apiKey: String, prompt: String, sceneCount: Int = 20): String {
-        val endpoint = baseUrl.trim().trimEnd('/') +
-            if (baseUrl.trim().endsWith("/chat/completions")) "" else "/chat/completions"
+        val endpoint = AiEndpoint.chatCompletions(baseUrl).toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20000
             readTimeout = 60000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+            instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
         try {
@@ -44,14 +44,14 @@ object AiClient {
     }
     fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String, history: List<AssistantMessage> = emptyList()): String {
         require(prompt.isNotBlank()) { "Enter a task for NOVA first." }
-        val endpoint = baseUrl.trim().trimEnd('/') +
-            if (baseUrl.trim().endsWith("/chat/completions")) "" else "/chat/completions"
+        val endpoint = AiEndpoint.chatCompletions(baseUrl).toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20000
             readTimeout = 90000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+            instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
         try {
@@ -81,12 +81,12 @@ object AiClient {
     }
 
     fun discoverModel(baseUrl: String, apiKey: String, autoSelect: Boolean): String {
-        val endpoint = baseUrl.trim().trimEnd('/') +
-            if (baseUrl.trim().endsWith("/models")) "" else "/models"
+        val endpoint = AiEndpoint.models(baseUrl).toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 30000
+            instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
         try {
