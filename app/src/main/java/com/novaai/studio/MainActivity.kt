@@ -437,7 +437,7 @@ private fun NovaAiApp() {
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
     var characterImageUri by rememberSaveable { mutableStateOf(prefs.getString("character_image_uri", "") ?: "") }
-    var imageModel by rememberSaveable { mutableStateOf(prefs.getString("image_model", "gpt-image-1") ?: "gpt-image-1") }
+    var imageModel by rememberSaveable { mutableStateOf(prefs.getString("image_model", "gpt-image-2.5-sunburst") ?: "gpt-image-2.5-sunburst") }
     var imagePrompt by rememberSaveable { mutableStateOf("") }
     var imageStatus by rememberSaveable { mutableStateOf("Ready. Image generation may incur provider charges.") }
     var imageBusy by remember { mutableStateOf(false) }
@@ -1623,7 +1623,7 @@ private fun NovaAiApp() {
                                     Text(if (characterImageUri.isBlank()) "No visual reference selected" else "Visual reference saved on this phone.", color = cyan, fontSize = 12.sp)
                                     OutlinedTextField(value = imageModel, onValueChange = { imageModel = it; prefs.edit().putString("image_model", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Image model (provider-supported)") }, singleLine = true)
                                     OutlinedTextField(value = imagePrompt, onValueChange = { imagePrompt = it.take(12000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Generate character reference image") }, placeholder = { Text("Describe pose, outfit, lighting and background…") }, minLines = 3)
-                                    Text("Uses your configured HTTPS provider and saved API key. The provider may charge for image generation. Your approval is required every time. Reference-image upload for visual identity matching is not implemented yet.", color = muted, fontSize = 12.sp)
+                                    Text("If a reference image is selected, approving generation uploads it to your configured provider for identity-guided image editing. Use a provider/model that supports /images/edits. Charges may apply.", color = muted, fontSize = 12.sp)
                                     Button(onClick = { confirmImageGeneration = true }, enabled = !imageBusy && imagePrompt.isNotBlank() && heroName.isNotBlank() && apiKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text(if (imageBusy) "Generating image…" else "Generate image (approval required)")
                                     }
@@ -1646,7 +1646,7 @@ private fun NovaAiApp() {
                                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Text(character.name, color = Color.White, fontWeight = FontWeight.Bold)
                                         Text(character.description, color = muted, fontSize = 12.sp)
-                                        if (!character.imageUri.isNullOrBlank()) Text("Reference image saved locally (not yet sent to visual AI)", color = cyan, fontSize = 11.sp)
+                                        if (!character.imageUri.isNullOrBlank()) Text("Character reference image saved on this phone", color = cyan, fontSize = 11.sp)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             TextButton(onClick = { heroName = character.name; heroDescription = character.description; characterImageUri = character.imageUri ?: ""; prefs.edit().putString("character_image_uri", characterImageUri).apply(); savedCharacter = "${character.name} — ${character.description}" }) { Text("Edit / Load") }
                                             TextButton(onClick = {
@@ -1666,12 +1666,12 @@ private fun NovaAiApp() {
                                 }
                             }
                         }
-                        item { Text("Reference images can be selected and saved with character profiles. Image generation currently uses text prompts only; sending an existing reference image to a vision/image model for identity matching is not yet supported.", color = muted, fontSize = 12.sp) }
+                        item { Text("Identity consistency depends on the selected provider and image model. NOVA uploads the selected reference only after you approve; exact face matching is not guaranteed.", color = muted, fontSize = 12.sp) }
                     item { if (confirmImageGeneration) {
                         AlertDialog(
                             onDismissRequest = { if (!imageBusy) confirmImageGeneration = false },
                             title = { Text("Approve image generation?") },
-                            text = { Text("This sends your prompt and configured character details to the selected provider using your API key. The provider may charge your account. Continue only if you approve this request.") },
+                            text = { Text(if (characterImageUri.isNotBlank()) "This uploads your selected character reference image and prompt to the configured provider /images/edits endpoint. The provider may charge your account. Continue only if you approve this upload and generation." else "This sends your prompt and configured character details to the selected provider using your API key. The provider may charge your account. Continue only if you approve this request.") },
                             confirmButton = {
                                 TextButton(onClick = {
                                     confirmImageGeneration = false
@@ -1686,7 +1686,42 @@ private fun NovaAiApp() {
                                     } else scope.launch {
                                         val result = runCatching {
                                             withContext(Dispatchers.IO) {
-                                                AiMediaClient.generateImage(endpoint, imageModel.trim(), apiKey, requestPrompt)
+                                                run {
+                                                    val referenceUri = characterImageUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                                                    if (referenceUri == null) {
+                                                        AiMediaClient.generateImage(endpoint, imageModel.trim(), apiKey, requestPrompt)
+                                                    } else {
+                                                        val mimeType = context.contentResolver.getType(referenceUri)?.lowercase(Locale.ROOT)
+                                                            ?: throw IllegalStateException("Could not identify the selected reference image type.")
+                                                        require(mimeType in setOf("image/png", "image/jpeg", "image/webp")) {
+                                                            "Reference image must be PNG, JPEG or WebP."
+                                                        }
+                                                        val referenceBytes = context.contentResolver.openInputStream(referenceUri)?.use { input ->
+                                                            val output = ByteArrayOutputStream()
+                                                            val buffer = ByteArray(8192)
+                                                            while (true) {
+                                                                val count = input.read(buffer)
+                                                                if (count < 0) break
+                                                                require(output.size() + count <= ImageEditMultipart.MAX_IMAGE_BYTES) {
+                                                                    "Reference image exceeds the 15 MB upload safety limit."
+                                                                }
+                                                                output.write(buffer, 0, count)
+                                                            }
+                                                            output.toByteArray()
+                                                        } ?: throw IllegalStateException("Could not read the selected reference image.")
+                                                        require(referenceBytes.isNotEmpty()) { "Selected reference image is empty." }
+                                                        val extension = when (mimeType) {
+                                                            "image/png" -> "png"
+                                                            "image/jpeg" -> "jpg"
+                                                            else -> "webp"
+                                                        }
+                                                        val editPrompt = "Use the uploaded image as the primary character identity reference. Preserve the same person's facial identity, age appearance, hairstyle, skin tone, and distinctive features. Do not redesign or replace the character. Apply the requested pose, outfit, scene and lighting while keeping the character recognizably consistent. $requestPrompt"
+                                                        AiMediaClient.generateImageWithReference(
+                                                            endpoint, imageModel.trim(), apiKey, editPrompt,
+                                                            referenceBytes, mimeType, "nova_character_reference.$extension"
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                         result.onSuccess { bytes ->
