@@ -90,7 +90,7 @@ The project is complete only when:
 - Source-decoded audio waveform previews for background music and voice-over, plus adjustable export-level fade-in/fade-out envelopes; per-clip audio automation and on-device waveform/export verification remain outstanding.
 - Live crop preview and aspect-ratio presets are implemented in source; Motorola device verification remains outstanding.
 - End-to-end AI image generation, text-to-video generation, manga panel/sequence generation and multi-provider capability discovery need implementation and live smoke tests. Do not label partially implemented provider UI as a completed feature.
-- The Personal AI tab remains provider-backed chat and text/code export, with a handoff to Story Studio. The new deterministic permission/state engine has unit tests, but the real task planner, registered tool adapters, execution UI, broad task execution and owner-approved persistent memory are not yet integrated.
+- The Personal AI tab remains provider-backed chat and text/code export, and can now convert an assistant response into an editable local scene plan in Story Studio. The deterministic permission/state engine has unit tests, but the real model-generated task planner, registered tool adapters, general execution UI, broad task execution and owner-approved persistent memory are not yet integrated.
 - Remote build execution and arbitrary code execution are not implemented.
 - Target-device playback/export and signed release validation remain outstanding.
 - README build instructions must match the actual CI/tooling setup; no Gradle wrapper is currently tracked.
