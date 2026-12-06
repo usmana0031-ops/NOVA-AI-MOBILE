@@ -1856,11 +1856,23 @@ private fun NovaAiApp() {
                                                             try {
                                                                 val step = proposedPlan.steps.single()
                                                                 val registry = AgentToolRegistry.storyStudio { story, count, plannedHero, plannedDescription ->
+                                                                    val productionPackage = StoryStudioPackageBuilder.build(
+                                                                        story, count, plannedHero, plannedDescription
+                                                                    )
                                                                     prompt = story
                                                                     prefs.edit().putString("last_prompt", story).apply()
-                                                                    applySceneEdit(createLocalPlan(story, count, plannedHero, plannedDescription))
+                                                                    applySceneEdit(productionPackage.scenes.map { draft ->
+                                                                        ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
+                                                                    })
+                                                                    savedCharacter = productionPackage.characterBible
+                                                                    voiceText = productionPackage.voiceover.text
+                                                                    prefs.edit()
+                                                                        .putString("agent_character_bible", productionPackage.characterBible)
+                                                                        .putString("agent_voiceover_script", productionPackage.voiceover.text)
+                                                                        .putString("agent_scene_image_prompts", JSONArray(productionPackage.sceneImagePrompts).toString())
+                                                                        .apply()
                                                                     selected = "Story Studio"
-                                                                    "Created $count editable scenes in Story Studio."
+                                                                    "Created ${productionPackage.scenes.size} editable scenes, a reusable character bible, a ${productionPackage.voiceover.wordCount}-word Voice Studio script and ${productionPackage.sceneImagePrompts.size} scene-image prompts. No images, video or paid services were generated or called."
                                                                 }
                                                                 val approved = AgentTaskEngine.approvePlan(
                                                                     proposedPlan,
