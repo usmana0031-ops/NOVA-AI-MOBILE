@@ -82,4 +82,9 @@ class MultiTrackTimelineTest {
     fun rejectsInvalidGain() {
         video().copy(gain = Float.NaN)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeFadeDurations() {
+        video().copy(fadeOutMs = -10L)
+    }
 }
