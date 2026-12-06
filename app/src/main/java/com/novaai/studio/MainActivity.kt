@@ -1849,8 +1849,9 @@ private fun NovaAiApp() {
                                                         Text("• ${step.title}", color = Color.White, fontSize = 13.sp)
                                                         Text("Tool: ${step.tool.id} • Permission: ${step.tool.requiredPermissions.joinToString()}", color = muted, fontSize = 10.sp)
                                                     }
-                                                    Text("No action runs until you approve. This proposal can only create editable Story Studio scenes.", color = Color(0xFFFFD166), fontSize = 11.sp)
-                                                    Button(
+                                                    if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
+                                                        Text("No action runs until you approve. This proposal can only create editable Story Studio scenes.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Button(
                                                         onClick = {
                                                             try {
                                                                 val step = proposedPlan.steps.single()
@@ -1884,8 +1885,14 @@ private fun NovaAiApp() {
                                                         },
                                                         modifier = Modifier.fillMaxWidth()
                                                     ) { Text("Approve & create scenes") }
-                                                    TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
-                                                        Text("Reject proposal", color = Color(0xFFFCA5A5))
+                                                        TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
+                                                            Text("Reject proposal", color = Color(0xFFFCA5A5))
+                                                        }
+                                                    } else {
+                                                        Text("Plan status: ${proposedPlan.status}", color = Color(0xFF86EFAC), fontSize = 12.sp)
+                                                        proposedPlan.audit.takeLast(5).forEach { entry ->
+                                                            Text("${entry.event}: ${entry.detail}", color = muted, fontSize = 10.sp)
+                                                        }
                                                     }
                                                 }
                                             }
