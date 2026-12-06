@@ -1633,7 +1633,7 @@ private fun NovaAiApp() {
                                                     withContext(Dispatchers.IO) {
                                                         VideoEditor.trimVideo(context, inputUri, galleryUri!!, range.startMs, range.endMs,
                                                             VideoRotation(trimRotation.toFloat()).degrees,
-                                                            VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt()))
+                                                            VideoCrop(trimCropLeft.toInt(), trimCropRight.toInt(), trimCropTop.toInt(), trimCropBottom.toInt()), trimAspectRatio.toAspectRatio())
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
