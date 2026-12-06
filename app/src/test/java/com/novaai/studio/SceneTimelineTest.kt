@@ -303,8 +303,6 @@ class VoiceoverPlannerTest {
     fun rejectsNegativeSceneDuration() {
         VoiceoverPlanner.buildScript(listOf(VoiceoverScene(1, "Bad", "Text", -1)))
     }
-}
-
     @Test
     fun speechTextRemovesSceneLabelsButKeepsDialogueAndParagraphs() {
         val speech = VoiceoverPlanner.speechText("SCENE 1: Opening\nNarrator: The city is quiet.\n\nSCENE 2: Reveal\nHero: I found it.")
@@ -323,4 +321,4 @@ class VoiceoverPlannerTest {
     @Test
     fun speechTextDoesNotRemoveOrdinarySceneDialogue() {
         assertEquals("The scene starts at sunrise.", VoiceoverPlanner.speechText("The scene starts at sunrise."))
-    }
+    }}
