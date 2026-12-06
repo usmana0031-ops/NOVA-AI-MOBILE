@@ -1552,11 +1552,13 @@ private fun NovaAiApp() {
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
+                                        AudioWaveformPreview(backgroundAudioUri!!, Color(0xFFFCD34D))
                                         TextButton(onClick = { backgroundAudioUri = null; prefs.edit().remove("background_audio_uri").apply() }) { Text("Remove music") }
                                     }
                                     OutlinedButton(onClick = { voiceoverAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (voiceoverAudioUri == null) "＋ Add separate voice-over audio" else "Change voice-over audio") }
                                     if (voiceoverAudioUri != null) {
                                         Text("Separate voice-over track selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
+                                        AudioWaveformPreview(voiceoverAudioUri!!, Color(0xFF86EFAC))
                                         TextButton(onClick = { voiceoverAudioUri = null; prefs.edit().remove("voiceover_audio_uri").apply() }) { Text("Remove voice-over") }
                                     }
                                     if (backgroundAudioUri != null) {
