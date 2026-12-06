@@ -437,7 +437,7 @@ private fun NovaAiApp() {
     var heroDescription by rememberSaveable { mutableStateOf(prefs.getString("hero_description", "") ?: "") }
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
     var characterImageUri by rememberSaveable { mutableStateOf(prefs.getString("character_image_uri", "") ?: "") }
-    var imageModel by rememberSaveable { mutableStateOf(prefs.getString("image_model", "gpt-image-2.5-sunburst") ?: "gpt-image-2.5-sunburst") }
+    var imageModel by rememberSaveable { mutableStateOf((prefs.getString("image_model", null)?.takeUnless { it == "gpt-image-1" }) ?: "gpt-image-2.5-sunburst") }
     var imagePrompt by rememberSaveable { mutableStateOf("") }
     var imageStatus by rememberSaveable { mutableStateOf("Ready. Image generation may incur provider charges.") }
     var imageBusy by remember { mutableStateOf(false) }
@@ -1624,7 +1624,8 @@ private fun NovaAiApp() {
                                     OutlinedTextField(value = imageModel, onValueChange = { imageModel = it; prefs.edit().putString("image_model", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Image model (provider-supported)") }, singleLine = true)
                                     OutlinedTextField(value = imagePrompt, onValueChange = { imagePrompt = it.take(12000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Generate character reference image") }, placeholder = { Text("Describe pose, outfit, lighting and background…") }, minLines = 3)
                                     Text("If a reference image is selected, approving generation uploads it to your configured provider for identity-guided image editing. Use a provider/model that supports /images/edits. Charges may apply.", color = muted, fontSize = 12.sp)
-                                    Button(onClick = { confirmImageGeneration = true }, enabled = !imageBusy && imagePrompt.isNotBlank() && heroName.isNotBlank() && apiKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (allowPaid) "Owner cloud approval is ON. You must still approve each generation separately." else "Turn ON Allow cloud AI requests in Owner Control Center before image generation is enabled.", color = if (allowPaid) cyan else Color(0xFFFFD166), fontSize = 11.sp)
+                                    Button(onClick = { confirmImageGeneration = true }, enabled = allowPaid && !imageBusy && imagePrompt.isNotBlank() && heroName.isNotBlank() && apiKey.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text(if (imageBusy) "Generating image…" else "Generate image (approval required)")
                                     }
                                     Text(imageStatus, color = cyan, fontSize = 12.sp)
