@@ -21,7 +21,8 @@ This repository is an actively developed Android application. A successful GitHu
 - A deterministic, unit-tested task policy engine is in place for plan approval, permission grants/revocation, per-action approval, execution state, retry, pause/resume, cancellation and audit records. It is not yet wired to real app tools.
 - Compatible cloud AI text generation and model discovery using a user-configured provider.
 - Device-local Android text-to-speech and voice-over planning/export.
-- Scene media assignment, ordering, duplication, durations and transition pauses.\n- A validated multi-track timeline domain model for independent video, music, voice-over and sound-effect clips, with move, trim, split, speed and gain operations; this model is unit-tested but is not yet wired to a drag-and-drop timeline UI or complete Media3 multitrack export.
+- Scene media assignment, ordering, duplication, durations and transition pauses.
+- A validated multi-track timeline domain model for independent video, music, voice-over and sound-effect clips, with move, trim, split, speed and gain operations; this model is unit-tested but is not yet wired to a drag-and-drop timeline UI or complete Media3 multitrack export.
 - Bounded 50-step scene-edit undo/redo history for text, timing, transitions, media assignment and ordering changes.
 - Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls, plus adjustable track-level fade-in/fade-out envelopes.
 - Source-decoded audio waveform previews for selected background music and separate voice-over tracks.
@@ -39,7 +40,8 @@ This repository is an actively developed Android application. A successful GitHu
 - Video crop supports independent edge insets, centered aspect-ratio presets and a live first-frame crop preview. Target-device crop accuracy still requires Motorola verification.
 - The personal assistant currently sends chat requests to one configured OpenAI-compatible endpoint and can export text/code bundles; it does not yet have general app/device control, autonomous multi-step execution, broad built-in knowledge, persistent approved long-term memory, or safe action/tool orchestration.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
-- Signed release APK production is supported by a manual GitHub Actions release job, but requires the app owner's keystore and four repository secrets (`NOVA_RELEASE_KEYSTORE_BASE64`, `NOVA_RELEASE_STORE_PASSWORD`, `NOVA_RELEASE_KEY_ALIAS`, `NOVA_RELEASE_KEY_PASSWORD`). Never commit signing credentials or API keys. Without those owner-supplied secrets, only a debug APK can be produced.\n- A real AI video provider adapter is still not integrated: providers have incompatible request, polling, cancellation and result-download APIs. The tested provider-neutral job lifecycle is ready for an adapter, but cannot generate footage by itself.
+- Signed release APK production is supported by a manual GitHub Actions release job, but requires the app owner's keystore and four repository secrets (`NOVA_RELEASE_KEYSTORE_BASE64`, `NOVA_RELEASE_STORE_PASSWORD`, `NOVA_RELEASE_KEY_ALIAS`, `NOVA_RELEASE_KEY_PASSWORD`). Never commit signing credentials or API keys. Without those owner-supplied secrets, only a debug APK can be produced.
+- A real AI video provider adapter is still not integrated: providers have incompatible request, polling, cancellation and result-download APIs. The tested provider-neutral job lifecycle is ready for an adapter, but cannot generate footage by itself.
 
 ## Build locally
 
