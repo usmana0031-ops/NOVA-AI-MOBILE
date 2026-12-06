@@ -217,7 +217,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     val sourceFiles = kotlinFiles + javaFiles
     sourceFiles.forEach { (path, content) ->
         if (content.isBlank()) report += "WARNING • Empty source file: $path"
-        val packageName = Regex("(?m)^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)").find(content)?.groupValues?.get(1)
+        val packageName = Regex("""(?m)^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)""").find(content)?.groupValues?.get(1)
         val sourceRoot = if (path.contains("/src/main/java/")) "/src/main/java/" else null
         if (packageName != null && sourceRoot != null) {
             val relativeDirectory = path.substringAfter(sourceRoot).substringBeforeLast('/', "")
