@@ -42,6 +42,39 @@ object AiClient {
             connection.disconnect()
         }
     }
+    fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+        require(prompt.isNotBlank()) { "Enter a task for NOVA first." }
+        val endpoint = baseUrl.trim().trimEnd('/') +
+            if (baseUrl.trim().endsWith("/chat/completions")) "" else "/chat/completions"
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20000
+            readTimeout = 90000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            val body = JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.35)
+                put("messages", org.json.JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content",
+                        "You are NOVA, the user's personal AI software and productivity assistant. Respond in the user's language. For software requests, provide a complete, coherent implementation with file paths, all required source files, dependencies, build steps, tests and known limitations. For debugging, identify the likely cause and give a precise patch. Never claim you executed, tested, installed, or deployed code unless a tool actually did so. Ask for explicit approval before any paid service, external account action, installation, deletion, or irreversible operation. This mobile assistant can currently generate and export text/code, but cannot execute arbitrary code or control other apps."))
+                    put(JSONObject().put("role", "user").put("content", prompt))
+                })
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader().use { it.readText() }
+            if (status !in 200..299) throw IllegalStateException("AI server error ($status): $response")
+            return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                ?.optString("content")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Assistant response was empty.")
+        } finally { connection.disconnect() }
+    }
+
     fun discoverModel(baseUrl: String, apiKey: String, autoSelect: Boolean): String {
         val endpoint = baseUrl.trim().trimEnd('/') +
             if (baseUrl.trim().endsWith("/models")) "" else "/models"
