@@ -566,6 +566,10 @@ private fun NovaAiApp() {
     var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
+    var automaticDuckingEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("automatic_ducking_enabled", true)) }
+    var duckingGain by remember { mutableFloatStateOf(prefs.getFloat("ducking_gain", 0.35f).coerceIn(0f, 1f)) }
+    var duckingAttackMs by remember { mutableFloatStateOf(prefs.getFloat("ducking_attack_ms", 120f).coerceIn(0f, 1000f)) }
+    var duckingReleaseMs by remember { mutableFloatStateOf(prefs.getFloat("ducking_release_ms", 280f).coerceIn(0f, 2000f)) }
     var musicFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_in_seconds", 1.2f).coerceIn(0f, 8f)) }
     var musicFadeOutSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_out_seconds", 2f).coerceIn(0f, 8f)) }
     var voiceFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("voice_fade_in_seconds", 0.15f).coerceIn(0f, 5f)) }
@@ -802,7 +806,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers))
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1844,6 +1848,30 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                         Text("VOICE FADE OUT • ${voiceFadeOutSeconds} sec", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Slider(value = voiceFadeOutSeconds, onValueChange = { voiceFadeOutSeconds = it; prefs.edit().putFloat("voice_fade_out_seconds", it).apply() }, valueRange = 0f..5f)
                                     }
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("AUTOMATIC MUSIC DUCKING", color = Color(0xFF67E8F9), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text("Lower music while voice-over is active, then smoothly restore it.", color = muted, fontSize = 10.sp)
+                                                }
+                                                Switch(checked = automaticDuckingEnabled, onCheckedChange = {
+                                                    automaticDuckingEnabled = it
+                                                    prefs.edit().putBoolean("automatic_ducking_enabled", it).apply()
+                                                })
+                                            }
+                                            if (automaticDuckingEnabled) {
+                                                Text("MUSIC DURING SPEECH • ${(duckingGain * 100).toInt()}%", color = Color(0xFFFCD34D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingGain, onValueChange = { duckingGain = it; prefs.edit().putFloat("ducking_gain", it).apply() }, valueRange = 0f..1f)
+                                                Text("ATTACK • ${duckingAttackMs.toInt()} ms", color = Color(0xFF67E8F9), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingAttackMs, onValueChange = { duckingAttackMs = it; prefs.edit().putFloat("ducking_attack_ms", it).apply() }, valueRange = 0f..1000f)
+                                                Text("RELEASE • ${duckingReleaseMs.toInt()} ms", color = Color(0xFF67E8F9), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingReleaseMs, onValueChange = { duckingReleaseMs = it; prefs.edit().putFloat("ducking_release_ms", it).apply() }, valueRange = 0f..2000f)
+                                            } else {
+                                                Text("Music ducking is disabled. Music will keep its selected level during dialogue.", color = muted, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
                                     Divider(color = Color(0xFF344158))
                                     Text("SOUND EFFECTS TRACK • ${soundEffects.size} CLIP(S)", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("Import multiple SFX clips, place them on the reel timeline, adjust position and gain, then include them in MP4 export.", color = muted, fontSize = 11.sp)
@@ -1910,7 +1938,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
                                                             musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds,
-                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers))
+                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
