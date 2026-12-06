@@ -79,7 +79,7 @@ The project is complete only when:
 ## Current known gaps from the source audit
 
 - True drag-and-drop multi-track placement, clip-level keyframe/speed controls, and live crop preview. Midpoint video splitting is implemented with persistent source ranges and export integration.
-- Audio waveform and fade automation.
+- Source-decoded audio waveform previews for background music and voice-over, plus adjustable export-level fade-in/fade-out envelopes; per-clip audio automation and on-device waveform/export verification remain outstanding.
 - Live crop preview; aspect-ratio presets are now implemented for trim exports.
 - Integrated AI image/video generation providers are not yet complete; verify any partial UI/API code before describing these capabilities as shipped.
 - Remote build execution and arbitrary code execution are not implemented.
