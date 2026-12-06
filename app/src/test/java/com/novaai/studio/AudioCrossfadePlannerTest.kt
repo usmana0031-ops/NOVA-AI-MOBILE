@@ -70,7 +70,7 @@ class AudioCrossfadePlannerTest {
             clip("short-a", TimelineTrack.MUSIC, 0L, 1_000L),
             clip("long-b", TimelineTrack.MUSIC, 100L, 3_000L)
         ))
-        assertEquals(1_000L, result.first { it.id == "short-a" }.fadeOutMs)
+        assertEquals(900L, result.first { it.id == "short-a" }.fadeOutMs)
         assertEquals(900L, result.first { it.id == "long-b" }.fadeInMs)
     }
 }
