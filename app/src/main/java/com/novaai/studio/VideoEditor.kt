@@ -33,23 +33,37 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private val subtitleFontSizePx: Int, private val subtitleBottomPaddingPx: Int) : BitmapOverlay() {
-    private data class Cue(val startUs: Long, val endUs: Long, val text: String)
+    private data class Cue(val startUs: Long, val endUs: Long, val lines: List<String>)
     private val cues: List<Cue>
     private var bitmap: Bitmap? = null
     private var canvas: Canvas? = null
     private var lastCueIndex = Int.MIN_VALUE
 
     init {
+        val fontSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
         val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
+            textSize = fontSize
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
-        val pages = mutableListOf<String>()
+        fun splitLongWord(word: String): List<String> {
+            if (measurePaint.measureText(word) <= 570f) return listOf(word)
+            val parts = mutableListOf<String>()
+            var part = ""
+            word.forEach { character ->
+                val candidate = part + character
+                if (part.isNotEmpty() && measurePaint.measureText(candidate) > 570f) {
+                    parts += part
+                    part = character.toString()
+                } else part = candidate
+            }
+            if (part.isNotEmpty()) parts += part
+            return parts
+        }
+        val pages = mutableListOf<List<String>>()
         dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { dialogueLine ->
-            val words = dialogueLine.split(Regex("\\s+"))
             val wrapped = mutableListOf<String>()
             var current = ""
-            words.forEach { word ->
+            dialogueLine.split(Regex("\\s+")).flatMap(::splitLongWord).forEach { word ->
                 val candidate = if (current.isEmpty()) word else "$current $word"
                 if (measurePaint.measureText(candidate) > 570f && current.isNotEmpty()) {
                     wrapped += current
@@ -57,11 +71,12 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
                 } else current = candidate
             }
             if (current.isNotEmpty()) wrapped += current
-            wrapped.chunked(2).forEach { page -> pages += page.joinToString(" ") }
+            wrapped.chunked(2).forEach { page -> pages += page }
         }
+        val safeDurationUs = durationMs.coerceAtLeast(1L) * 1000L
         cues = pages.mapIndexed { index, page ->
-            Cue(durationMs * 1000L * index / pages.size,
-                durationMs * 1000L * (index + 1) / pages.size, page)
+            Cue(safeDurationUs * index / pages.size.coerceAtLeast(1),
+                safeDurationUs * (index + 1) / pages.size.coerceAtLeast(1), page)
         }
     }
 
@@ -75,27 +90,17 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
             val drawingCanvas = canvas ?: Canvas(frame).also { canvas = it }
             drawingCanvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
             if (cueIndex >= 0) {
+                val lines = cues[cueIndex].lines
+                val fontSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = android.graphics.Color.WHITE
                     textAlign = Paint.Align.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    textSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
+                    textSize = fontSize
                     setShadowLayer(2f, 0f, 1f, android.graphics.Color.BLACK)
                 }
-                val words = cues[cueIndex].text.split(Regex("\\s+"))
-                val wrapped = mutableListOf<String>()
-                var line = ""
-                words.forEach { word ->
-                    val candidate = if (line.isEmpty()) word else "$line $word"
-                    if (paint.measureText(candidate) > 570f && line.isNotEmpty()) {
-                        wrapped += line
-                        line = word
-                    } else line = candidate
-                }
-                if (line.isNotEmpty()) wrapped += line
-                val visible = wrapped.takeLast(2)
-                val lineHeight = subtitleFontSizePx.coerceIn(18, 32).toFloat() + 7f
-                val bandHeight = visible.size * lineHeight + 24f
+                val lineHeight = fontSize + 7f
+                val bandHeight = lines.size * lineHeight + 24f
                 val bottom = 350f - subtitleBottomPaddingPx.coerceIn(8, 56).toFloat()
                 val top = bottom - bandHeight
                 val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -103,7 +108,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
                 }
                 drawingCanvas.drawRoundRect(RectF(20f, top, 620f, bottom), 14f, 14f, background)
                 val firstY = top + 31f
-                visible.forEachIndexed { index, value ->
+                lines.forEachIndexed { index, value ->
                     drawingCanvas.drawText(value, 320f, firstY + index * lineHeight, paint)
                 }
             }
