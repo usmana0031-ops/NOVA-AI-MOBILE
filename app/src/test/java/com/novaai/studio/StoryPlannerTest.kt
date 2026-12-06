@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class StoryPlannerTest {
+class StoryPlannerRegressionTest {
     @Test fun createsRequestedSceneCountWithinSupportedBounds() {
         assertEquals(1, StoryPlanner.create("A lost astronaut", 1).size)
         assertEquals(20, StoryPlanner.create("A lost astronaut", 20).size)
