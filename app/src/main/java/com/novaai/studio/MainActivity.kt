@@ -273,6 +273,9 @@ private fun NovaAiApp() {
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
+    var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
+    var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
     val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         videoUri = uri
         videoStatus = if (uri != null) "Video selected. Set the trim range and export." else "No video selected."
@@ -353,7 +356,7 @@ private fun NovaAiApp() {
     val assistantZipExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { outputUri ->
         if (outputUri != null && assistantResult.isNotBlank()) {
             try {
-                val files = extractAssistantFiles(assistantResult)
+                val files = if (codeLabFiles.isNotEmpty()) codeLabFiles else extractAssistantFiles(assistantResult)
                 context.contentResolver.openOutputStream(outputUri)?.use { raw ->
                     ZipOutputStream(raw).use { zip ->
                         files.forEach { (path, content) ->
@@ -377,6 +380,19 @@ private fun NovaAiApp() {
             } catch (e: Exception) {
                 subtitleNotice = e.message ?: "Subtitle export failed."
             }
+        }
+    }
+    LaunchedEffect(Unit) {
+        val saved = prefs.getString("code_lab_files", null)
+        if (!saved.isNullOrBlank()) {
+            try {
+                val json = JSONObject(saved)
+                val restored = linkedMapOf<String, String>()
+                json.keys().forEach { key -> restored[key] = json.optString(key) }
+                codeLabFiles = restored
+                codeLabSelectedPath = restored.keys.firstOrNull().orEmpty()
+                codeLabNotice = "Restored saved workspace."
+            } catch (_: Exception) { codeLabNotice = "Saved workspace could not be read." }
         }
     }
     LaunchedEffect(selectedMedia) {
@@ -766,6 +782,47 @@ private fun NovaAiApp() {
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
                                         OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
                                         OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_Project_Bundle.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export project files as ZIP") }
+                                        OutlinedButton(onClick = {
+                                            try {
+                                                val loaded = extractAssistantFiles(assistantResult)
+                                                codeLabFiles = loaded
+                                                codeLabSelectedPath = loaded.keys.firstOrNull().orEmpty()
+                                                codeLabNotice = "Loaded ${loaded.size} file(s). Select a file below to edit."
+                                            } catch (e: Exception) {
+                                                codeLabNotice = e.message ?: "Could not open project bundle."
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth()) { Text("Open project in NOVA Code Lab") }
+                                        if (codeLabFiles.isNotEmpty()) {
+                                            Divider(color = Color(0xFF344158))
+                                            Text("NOVA CODE LAB • ${codeLabFiles.size} FILE(S)", color = cyan, fontWeight = FontWeight.Bold)
+                                            Text(codeLabNotice, color = muted, fontSize = 11.sp)
+                                            codeLabFiles.keys.forEach { path ->
+                                                OutlinedButton(
+                                                    onClick = { codeLabSelectedPath = path },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = ButtonDefaults.outlinedButtonColors(
+                                                        contentColor = if (codeLabSelectedPath == path) cyan else Color.White
+                                                    )
+                                                ) { Text(path, maxLines = 1) }
+                                            }
+                                            if (codeLabSelectedPath in codeLabFiles) {
+                                                Text("EDITING: $codeLabSelectedPath", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                OutlinedTextField(
+                                                    value = codeLabFiles[codeLabSelectedPath] ?: "",
+                                                    onValueChange = { edited -> codeLabFiles = codeLabFiles.toMutableMap().apply { put(codeLabSelectedPath, edited) } },
+                                                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                                                    label = { Text("Source code / file content") },
+                                                    minLines = 10,
+                                                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Color.White)
+                                                )
+                                            }
+                                            OutlinedButton(onClick = {
+                                                prefs.edit().putString("code_lab_files", JSONObject(codeLabFiles).toString()).apply()
+                                                codeLabNotice = "Workspace saved on this phone."
+                                            }, modifier = Modifier.fillMaxWidth()) { Text("Save Code Lab workspace") }
+                                            OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_CodeLab_Project.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export edited project ZIP") }
+                                            Text("Editor supports text/source editing and local workspace saving. Compilation and execution are not enabled yet.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                        }
                                         val bundleCheck = checkAssistantBundle(assistantResult)
                                         Text("PRE-EXPORT CHECK • ${bundleCheck.files} file(s)", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         if (bundleCheck.errors.isEmpty()) Text("No path, duplicate-file or size-limit errors detected.", color = Color(0xFF86EFAC), fontSize = 11.sp)
