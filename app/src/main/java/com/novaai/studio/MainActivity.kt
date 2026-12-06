@@ -1750,6 +1750,10 @@ private fun NovaAiApp() {
                                             }
                                         }
                                     }
+                                    if (audioLayers.isNotEmpty()) {
+                                        Text("EDIT TIMELINE • CLIP POSITIONS", color = cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        AudioClipTimelineOverview(audioLayers, estimatedRuntimeMs)
+                                    }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
                                     OutlinedButton(onClick = { musicLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple music clips") }
                                     OutlinedButton(onClick = { voiceLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple voice-over clips") }
@@ -1757,11 +1761,18 @@ private fun NovaAiApp() {
                                     audioLayers.forEachIndexed { index, clip ->
                                         Card(colors = CardDefaults.cardColors(containerColor = if (clip.track == TimelineTrack.MUSIC) Color(0xFF302817) else Color(0xFF173329))) {
                                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                 var waveformExpanded by remember(clip.id) { mutableStateOf(false) }
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("${if (clip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} ${index + 1} • ${clip.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
                                                     TextButton(onClick = { audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
                                                 }
-                                                Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                TextButton(onClick = { waveformExpanded = !waveformExpanded }) {
+    Text(if (waveformExpanded) "Hide decoded waveform" else "Show decoded waveform")
+}
+if (waveformExpanded) {
+    AudioWaveformPreview(Uri.parse(clip.uri), if (clip.track == TimelineTrack.MUSIC) Color(0xFFFCD34D) else Color(0xFF86EFAC))
+}
+Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", color = Color(0xFF67E8F9), fontSize = 10.sp)
                                                 Slider(value = clip.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
                                                 Text("SOURCE IN • ${SceneTimeline.formatDuration(clip.sourceStartMs)}", color = muted, fontSize = 10.sp)
                                                 Slider(value = clip.sourceStartMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceStartMs = v.toLong().coerceIn(0L, clip.sourceEndMs - 1L)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..(clip.sourceEndMs - 1L).coerceAtLeast(1L).toFloat())
@@ -2586,6 +2597,37 @@ private fun NovaAiApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long) {
+    val totalDuration = durationMs.coerceAtLeast(1L)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("0%", "25%", "50%", "75%", "100%").forEach { Text(it, color = Color(0xFF94A3B8), fontSize = 9.sp) }
+        }
+        listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER).forEach { track ->
+            val trackClips = clips.filter { it.track == track }
+            if (trackClips.isNotEmpty()) {
+                Text(if (track == TimelineTrack.MUSIC) "MUSIC" else "VOICE-OVER", color = if (track == TimelineTrack.MUSIC) Color(0xFFFCD34D) else Color(0xFF86EFAC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(38.dp).background(Color(0xFF111827), RoundedCornerShape(8.dp))) {
+                    trackClips.forEachIndexed { index, clip ->
+                        val clipDurationMs = ((clip.sourceEndMs - clip.sourceStartMs).coerceAtLeast(1L) / clip.playbackSpeed).toLong().coerceAtLeast(1L)
+                        val startFraction = (clip.startMs.toFloat() / totalDuration).coerceIn(0f, 1f)
+                        val widthFraction = (clipDurationMs.toFloat() / totalDuration).coerceAtMost(1f - startFraction)
+                        if (widthFraction > 0.005f) {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.offset(x = maxWidth * startFraction).width(maxWidth * widthFraction).height(27.dp).align(androidx.compose.ui.Alignment.CenterStart)
+                                    .background(if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
+                                contentAlignment = androidx.compose.ui.Alignment.Center
+                            ) { if (widthFraction > 0.055f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        }
+        Text("Clip blocks reflect timeline position, source trim and playback speed.", color = Color(0xFF94A3B8), fontSize = 9.sp)
     }
 }
 
