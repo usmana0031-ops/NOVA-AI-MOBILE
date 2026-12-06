@@ -115,7 +115,11 @@ internal object PcmWavMerger {
             } else remaining -= skipped
         }
     }
-    private fun readAscii(input: RandomAccessFile, length: Int) = ByteArray(length).also(input::readFully).toString(Charsets.US_ASCII)
+    private fun readAscii(input: RandomAccessFile, length: Int): String {
+        val bytes = ByteArray(length)
+        input.readFully(bytes)
+        return String(bytes, Charsets.US_ASCII)
+    }
     private fun readUInt16(input: RandomAccessFile): Int = input.readUnsignedByte() or (input.readUnsignedByte() shl 8)
     private fun readUInt32(input: RandomAccessFile): Long =
         input.readUnsignedByte().toLong() or
