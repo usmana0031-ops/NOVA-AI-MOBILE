@@ -2620,16 +2620,17 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
     val trimClip by rememberUpdatedState(onTrimClip)
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     val scrollState = rememberScrollState()
+    val timelineScope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val rulerColor = Color(0xFF94A3B8)
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("TIMELINE ZOOM", color = rulerColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { zoom = (zoom / 1.5f).coerceAtLeast(1f); scrollState.animateScrollTo(0) }, enabled = zoom > 1f) { Text("−") }
+            TextButton(onClick = { zoom = (zoom / 1.5f).coerceAtLeast(1f); timelineScope.launch { scrollState.animateScrollTo(0) } }, enabled = zoom > 1f) { Text("−") }
             Text("${"%.1f".format(zoom)}x", color = Color.White, fontSize = 11.sp)
             TextButton(onClick = { zoom = (zoom * 1.5f).coerceAtMost(8f) }) { Text("+") }
-            TextButton(onClick = { zoom = 1f; scrollState.animateScrollTo(0) }) { Text("Fit") }
+            TextButton(onClick = { zoom = 1f; timelineScope.launch { scrollState.animateScrollTo(0) } }) { Text("Fit") }
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val virtualWidth = maxWidth * zoom
