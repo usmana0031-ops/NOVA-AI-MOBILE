@@ -291,7 +291,7 @@ object VideoEditor {
             val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
             val dialogue = sceneDialogues.getOrNull(index).orEmpty()
             if (burnInSubtitles && dialogue.isNotBlank()) {
-                val subtitleOverlay = SceneSubtitleOverlay(dialogue, duration * 1000L, subtitleFontSizePx, subtitleBottomPaddingPx)
+                val subtitleOverlay = SceneSubtitleOverlay(dialogue, actualSceneDurationMs, subtitleFontSizePx, subtitleBottomPaddingPx)
                 sceneBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
             }
             editedItems += sceneBuilder.build()
