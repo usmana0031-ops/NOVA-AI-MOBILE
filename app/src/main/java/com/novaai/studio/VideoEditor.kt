@@ -40,10 +40,28 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
     private var lastCueIndex = Int.MIN_VALUE
 
     init {
-        val lines = dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }
-        cues = lines.mapIndexed { index, line ->
-            Cue(durationMs * 1000L * index / lines.size,
-                durationMs * 1000L * (index + 1) / lines.size, line)
+        val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = subtitleFontSizePx.coerceIn(18, 32).toFloat()
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        val pages = mutableListOf<String>()
+        dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { dialogueLine ->
+            val words = dialogueLine.split(Regex("\\s+"))
+            val wrapped = mutableListOf<String>()
+            var current = ""
+            words.forEach { word ->
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (measurePaint.measureText(candidate) > 570f && current.isNotEmpty()) {
+                    wrapped += current
+                    current = word
+                } else current = candidate
+            }
+            if (current.isNotEmpty()) wrapped += current
+            wrapped.chunked(2).forEach { page -> pages += page.joinToString(" ") }
+        }
+        cues = pages.mapIndexed { index, page ->
+            Cue(durationMs * 1000L * index / pages.size,
+                durationMs * 1000L * (index + 1) / pages.size, page)
         }
     }
 
