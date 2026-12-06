@@ -14,6 +14,9 @@ import android.graphics.Typeface
 import android.net.Uri
 import java.nio.ByteBuffer
 import java.io.File
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Effects
@@ -33,6 +36,26 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+private class GainAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+    }
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val encoding = inputAudioFormat.encoding
+        val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
+        val source = inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        outputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        when (encoding) {
+            C.ENCODING_PCM_16BIT -> while (source.remaining() >= 2) {
+                val sample = source.short.toInt()
+                outputBuffer.putShort((sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+            }
+            C.ENCODING_PCM_FLOAT -> while (source.remaining() >= 4) outputBuffer.putFloat((source.float * gain).coerceIn(-1f, 1f))
+        }
+        outputBuffer.flip()
+    }
+}
 
 private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private val subtitleFontSizePx: Int, private val subtitleBottomPaddingPx: Int) : BitmapOverlay() {
     private data class Cue(val startUs: Long, val endUs: Long, val lines: List<String>)
@@ -202,7 +225,9 @@ object VideoEditor {
         sceneDialogues: List<String> = emptyList(),
         burnInSubtitles: Boolean = true,
         subtitleFontSizePx: Int = 25,
-        subtitleBottomPaddingPx: Int = 18
+        subtitleBottomPaddingPx: Int = 18,
+        musicVolume: Float = 0.22f,
+        voiceoverVolume: Float = 1f
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
 
@@ -339,6 +364,7 @@ object VideoEditor {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
+                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
                 .setIsLooping(true)
@@ -348,6 +374,7 @@ object VideoEditor {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }

@@ -340,3 +340,20 @@ class VoiceoverPlannerTest {
     fun speechTextDoesNotRemoveOrdinarySceneDialogue() {
         assertEquals("The scene starts at sunrise.", VoiceoverPlanner.speechText("The scene starts at sunrise."))
     }}
+
+class AudioMixSettingsTest {
+    @Test fun clampsTrackLevelsToSupportedRange() {
+        assertEquals(0f, AudioMixSettings.normalize(-0.5f))
+        assertEquals(0.65f, AudioMixSettings.normalize(0.65f))
+        assertEquals(1f, AudioMixSettings.normalize(1.5f))
+    }
+    @Test fun providesVoiceForwardDefaultMix() {
+        assertEquals(0.22f, AudioMixSettings.DEFAULT_MUSIC, 0.0001f)
+        assertEquals(1f, AudioMixSettings.DEFAULT_VOICEOVER, 0.0001f)
+    }
+    @Test fun convertsPercentToLinearGain() {
+        assertEquals(0f, AudioMixSettings.fromPercent(0), 0.0001f)
+        assertEquals(0.5f, AudioMixSettings.fromPercent(50), 0.0001f)
+        assertEquals(1f, AudioMixSettings.fromPercent(100), 0.0001f)
+    }
+}

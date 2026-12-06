@@ -432,6 +432,8 @@ private fun NovaAiApp() {
     var selectedMedia by remember { mutableStateOf<List<Uri>>(try { val saved = JSONArray(prefs.getString("selected_media", "[]") ?: "[]"); (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { v -> v.isNotBlank() }?.let(Uri::parse) } } catch (_: Exception) { emptyList() }) }
     var backgroundAudioUri by remember { mutableStateOf(prefs.getString("background_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
+    var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
+    var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
     var openingTitle by rememberSaveable { mutableStateOf(prefs.getString("opening_title", "") ?: "") }
     var endingTitle by rememberSaveable { mutableStateOf(prefs.getString("ending_title", "") ?: "") }
     var titleDurationText by rememberSaveable { mutableStateOf("3") }
@@ -647,8 +649,8 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt())
-                    sceneReelStatus = "Scene reel MP4 exported with title cards and selected audio tracks. Original scene clip audio is muted."
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume)
+                    sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
                 } finally { sceneReelBusy = false }
@@ -1225,6 +1227,17 @@ private fun NovaAiApp() {
                                     if (voiceoverAudioUri != null) {
                                         Text("Separate voice-over track selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
                                         TextButton(onClick = { voiceoverAudioUri = null; prefs.edit().remove("voiceover_audio_uri").apply() }) { Text("Remove voice-over") }
+                                    }
+                                    if (backgroundAudioUri != null) {
+                                        Text("MUSIC LEVEL • ${(musicVolume * 100).toInt()}%", color = Color(0xFF67E8F9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = musicVolume, onValueChange = { musicVolume = it; prefs.edit().putFloat("music_volume", it).apply() }, valueRange = 0f..1f)
+                                    }
+                                    if (voiceoverAudioUri != null) {
+                                        Text("VOICE-OVER LEVEL • ${(voiceoverVolume * 100).toInt()}%", color = Color(0xFF67E8F9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Slider(value = voiceoverVolume, onValueChange = { voiceoverVolume = it; prefs.edit().putFloat("voiceover_volume", it).apply() }, valueRange = 0f..1f)
+                                    }
+                                    if (backgroundAudioUri != null && voiceoverAudioUri != null) {
+                                        Text("Voice-forward mix: music is quieter by default.", color = muted, fontSize = 11.sp)
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
