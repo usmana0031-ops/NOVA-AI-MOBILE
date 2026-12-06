@@ -149,8 +149,9 @@ private fun buildProjectExportTimeline(
     return audioLayers.fold(base) { timeline, clip ->
         val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
         val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
-        if (fullDuration <= start || clip.durationMs <= sourceStart) timeline else
-            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, clip.durationMs, gain = clip.gain))
+        val sourceEnd = minOf(clip.durationMs, sourceStart + (fullDuration - start))
+        if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
+            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, gain = clip.gain))
     }
 }
 
@@ -1535,8 +1536,8 @@ private fun NovaAiApp() {
                             val editorTimeline = runCatching {
                                 val withAudioLayers = audioLayers.fold(baseEditorTimeline) { timeline, clip ->
                                     val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
-                                    val sourceEnd = clip.durationMs
                                     val start = clip.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
+                                    val sourceEnd = minOf(clip.durationMs, sourceStart + (estimatedRuntimeMs - start))
                                     if (sourceEnd <= sourceStart || estimatedRuntimeMs <= start) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, gain = clip.gain))
                                 }
                                 soundEffects.fold(withAudioLayers) { timeline, effect ->
