@@ -446,6 +446,55 @@ private fun NovaAiApp() {
         uris.forEach { uri -> try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { } }
         selectedMedia = (selectedMedia + uris).distinct().take(40)
     }
+    val projectBackupExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val backup = JSONObject()
+                .put("format", "NOVA_AI_WORKSPACE")
+                .put("version", 1)
+                .put("exportedAt", System.currentTimeMillis())
+                .put("projects", JSONArray(writeProjects(projects)))
+                .put("characters", JSONArray(writeCharacters(characters)))
+            runCatching {
+                context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(backup.toString(2)) }
+                    ?: throw IllegalStateException("Could not open the backup destination.")
+            }.onSuccess { projectNotice = "Workspace backup exported. Media files remain in their original locations; this backup stores project data and media references." }
+             .onFailure { projectNotice = "Backup export failed: ${it.message ?: "unknown error"}" }
+        }
+    }
+    val projectBackupImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 10 * 1024 * 1024) { "Backup exceeds the 10 MB safety limit." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString(Charsets.UTF_8.name())
+                } ?: throw IllegalStateException("Could not read the selected backup.")
+                val backup = JSONObject(raw)
+                require(backup.optString("format") == "NOVA_AI_WORKSPACE") { "This is not a NOVA AI workspace backup." }
+                require(backup.optInt("version", -1) == 1) { "This backup version is not supported." }
+                val importedProjects = readProjects(backup.optJSONArray("projects")?.toString())
+                val importedCharacters = readCharacters(backup.optJSONArray("characters")?.toString())
+                require(importedProjects.isNotEmpty() || importedCharacters.isNotEmpty()) { "The backup contains no projects or characters." }
+                Pair(importedProjects, importedCharacters)
+            }.onSuccess { (importedProjects, importedCharacters) ->
+                projects = (importedProjects + projects).distinctBy { it.id }.take(200)
+                characters = (importedCharacters + characters).distinctBy { it.id }.take(200)
+                prefs.edit()
+                    .putString("projects_json", writeProjects(projects))
+                    .putString("characters_json", writeCharacters(characters))
+                    .apply()
+                projectNotice = "Backup imported: ${importedProjects.size} project(s), ${importedCharacters.size} character(s). Media references may need relinking if their original files moved."
+            }.onFailure { projectNotice = "Backup import failed: ${it.message ?: "invalid backup"}" }
+        }
+    }
     val backgroundAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -947,6 +996,18 @@ private fun NovaAiApp() {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("AI-GENERATED STORY PLAN", color = cyan, fontWeight = FontWeight.Bold)
                                         Text(aiResult, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text("WORKSPACE BACKUP", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Export or restore your saved stories and character profiles. Media files are referenced, not copied into this backup.", color = muted, fontSize = 11.sp)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { projectBackupExportLauncher.launch("NOVA_AI_Workspace_Backup.json") }, modifier = Modifier.weight(1f)) { Text("Export backup") }
+                                        OutlinedButton(onClick = { projectBackupImportLauncher.launch(arrayOf("application/json", "text/json", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Import backup") }
                                     }
                                 }
                             }
