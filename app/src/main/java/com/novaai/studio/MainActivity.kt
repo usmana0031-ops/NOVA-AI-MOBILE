@@ -1355,15 +1355,27 @@ private fun buildSrt(scenes: List<ScenePlan>): String {
     }
     val cues = mutableListOf<String>()
     var cueNumber = 1
-    var cursorMs = 0L
-    scenes.forEach { scene ->
-        scene.dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { line ->
-            val durationMs = 3_500L
-            cues += "$cueNumber\n${stamp(cursorMs)} --> ${stamp(cursorMs + durationMs)}\n$line"
-            cueNumber++
-            cursorMs += durationMs
+    var sceneStartMs = 0L
+    scenes.forEachIndexed { sceneIndex, scene ->
+        val lines = scene.dialogue.lines().map { it.trim() }.filter { it.isNotBlank() }
+        val sceneDurationMs = scene.durationSeconds.coerceIn(2, 20) * 1_000L
+        if (lines.isNotEmpty()) {
+            lines.forEachIndexed { lineIndex, line ->
+                // Divide the scene's own timeline evenly so subtitles never drift past its end.
+                val cueStart = sceneStartMs + (sceneDurationMs * lineIndex / lines.size)
+                val cueEnd = sceneStartMs + (sceneDurationMs * (lineIndex + 1) / lines.size)
+                cues += "$cueNumber\n${stamp(cueStart)} --> ${stamp(cueEnd.coerceAtLeast(cueStart + 1))}\n$line"
+                cueNumber++
+            }
         }
-        cursorMs += 800L
+        sceneStartMs += sceneDurationMs
+        if (sceneIndex < scenes.lastIndex) {
+            sceneStartMs += when (scene.transitionAfter) {
+                "Black pause 0.4s" -> 400L
+                "Black pause 0.8s" -> 800L
+                else -> 0L
+            }
+        }
     }
     return if (cues.isEmpty()) "" else cues.joinToString("\n\n", postfix = "\n")
 }
