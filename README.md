@@ -22,7 +22,7 @@ This repository is an actively developed Android application. A successful GitHu
 - Scene media assignment, ordering, duplication, durations and transition pauses.
 - Bounded 50-step scene-edit undo/redo history for text, timing, transitions, media assignment and ordering changes.
 - Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls.
-- Video trim/export with 90-degree rotation options and independent four-edge freeform crop with a minimum retained-frame safety bound.
+- Video trim/export with 90-degree rotation, independent four-edge freeform crop, and centered 9:16, 16:9, 1:1 and 4:5 aspect-ratio presets derived from source dimensions.
 - Trim range validation against the source video's duration.
 - Versioned ZIP workspace backup/restore, including referenced media, with archive size/path protections and cleanup after failed restores.
 - Encrypted provider API-key storage using Android Keystore and AES-GCM.
@@ -33,7 +33,7 @@ This repository is an actively developed Android application. A successful GitHu
 - AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage. A provider must be selected/configured and any cloud upload/paid usage must be explicitly approved by the owner.
 - The current timeline is a scene-based editor with separate video/music/voice-over layer previews; true drag-and-drop multi-track clip placement, split/razor editing, clip-level speed controls, keyframes and advanced transitions remain future work.
 - Audio fade envelopes, waveform rendering and per-clip audio automation are not yet implemented.
-- Video crop supports independent left, right, top and bottom insets; aspect-ratio presets and a live crop preview are not yet implemented.
+- Video crop supports independent edge insets and centered aspect-ratio presets; a live crop preview is not yet implemented.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
 - A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys. The repository workflow currently produces a debug APK only.
 
