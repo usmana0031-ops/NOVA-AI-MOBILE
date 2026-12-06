@@ -20,8 +20,8 @@ internal object AudioCrossfadePlanner {
                 .toList()
 
             ordered.forEachIndexed { index, outgoing ->
-                ordered.drop(index + 1).forEach { incoming ->
-                    if (incoming.timelineStartMs >= outgoing.timelineEndMs) return@forEach
+                ordered.drop(index + 1).forEach incomingLoop@{ incoming ->
+                    if (incoming.timelineStartMs >= outgoing.timelineEndMs) return@incomingLoop
                     // Only crossfade when the incoming clip continues beyond the
                     // outgoing clip. A contained clip is an overlay, not a handoff.
                     if (incoming.timelineEndMs <= outgoing.timelineEndMs) return@forEach
