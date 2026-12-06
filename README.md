@@ -1,1 +1,65 @@
-# NOVA-AI-MOBILE
+# NOVA AI Mobile
+
+Native Android filmmaking and video-editing workspace built with Kotlin, Jetpack Compose and AndroidX Media3.
+
+## Project status
+
+This repository is an actively developed Android application. A successful GitHub Actions debug build verifies compilation and JVM unit tests; it does **not** replace real-device testing or mean every planned professional editor feature is complete.
+
+- Application ID: `com.novaai.studio`
+- Current app version: `0.2.0` (versionCode 2)
+- Minimum Android: API 26 (Android 8.0)
+- Compile / target SDK: 35
+- Java / Kotlin target: 17
+- UI: Jetpack Compose
+- Media export: AndroidX Media3 Transformer
+
+## Implemented capabilities
+
+- Local story and scene planning, character profiles and continuity prompts.
+- Compatible cloud AI text generation and model discovery using a user-configured provider.
+- Device-local Android text-to-speech and voice-over planning/export.
+- Scene media assignment, ordering, duplication, durations and transition pauses.
+- Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls.
+- Video trim/export with 90-degree rotation options and adjustable symmetric center crop.
+- Trim range validation against the source video's duration.
+- Versioned ZIP workspace backup/restore, including referenced media, with archive size/path protections and cleanup after failed restores.
+- Encrypted provider API-key storage using Android Keystore and AES-GCM.
+- Unit tests for core planning, validation, archive safety, merge behavior and AI response limits.
+
+## Current limitations
+
+- AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage.
+- A professional multi-track drag-and-drop timeline, split/razor editing, keyframes, speed controls and advanced transitions remain future work.
+- Video crop is currently a symmetric center crop; freeform crop and aspect-ratio presets are not yet implemented.
+- Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
+- A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys.
+
+## Build locally
+
+Requirements: Android Studio or command-line Android SDK, JDK 17, and Android SDK Platform 35.
+
+```bash
+git clone https://github.com/usmana0031-ops/NOVA-AI-MOBILE.git
+cd NOVA-AI-MOBILE
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+The debug APK is generated at:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+## GitHub Actions
+
+The repository workflow runs JVM unit tests, builds the debug APK, and uploads an artifact named `nova-ai-debug-apk`. Open the Actions tab, select a successful run, and download that artifact.
+
+## Security and privacy notes
+
+- No provider API key is bundled in the source code.
+- Provider credentials are stored encrypted with a device-local Android Keystore key.
+- Cloud AI requests require the user to configure a compatible provider and explicitly enable cloud requests in the app's Owner controls.
+- Provider usage may incur charges according to the provider's pricing; review those terms before enabling cloud generation.
+- Workspace archives contain project metadata and referenced media. Store and share backup ZIP files as private project data.
