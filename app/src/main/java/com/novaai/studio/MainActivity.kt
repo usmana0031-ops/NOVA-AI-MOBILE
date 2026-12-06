@@ -202,6 +202,29 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
         !name.matches(Regex("[a-z0-9_]+")) || name.firstOrNull()?.isDigit() == true
     }
     if (invalidResourceNames.isNotEmpty()) report += "WARNING • Android resource filenames should use lowercase letters, digits and underscores: ${invalidResourceNames.take(5).joinToString()}"
+    val wrapperFiles = paths.filter { it.endsWith("gradlew") || it.endsWith("gradle-wrapper.properties") }
+    if (wrapperFiles.any { it.endsWith("gradlew") } && wrapperFiles.any { it.endsWith("gradle-wrapper.properties") }) {
+        report += "PASS • Gradle wrapper scripts and properties are present."
+    } else {
+        report += "WARNING • Gradle wrapper files are incomplete or missing; a build machine may need a compatible Gradle installation."
+    }
+    val sourceFiles = kotlinFiles + javaFiles
+    sourceFiles.forEach { (path, content) ->
+        if (content.isBlank()) report += "WARNING • Empty source file: $path"
+        val packageName = Regex("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(content)?.groupValues?.get(1)
+        val sourceRoot = if (path.contains("/src/main/java/")) "/src/main/java/" else null
+        if (packageName != null && sourceRoot != null) {
+            val relativeDirectory = path.substringAfter(sourceRoot).substringBeforeLast('/', "")
+            val expectedDirectory = packageName.replace('.', '/')
+            if (relativeDirectory.isNotBlank() && relativeDirectory != expectedDirectory) {
+                report += "WARNING • Package/path mismatch in $path (declares $packageName)."
+            }
+        }
+    }
+    val dynamicVersions = Regex("""(?m)(implementation|api|runtimeOnly|testImplementation)\\s*\\(?\\s*["'][^"']+:[^"']+:[^"']*\\+["']""")
+    if (dynamicVersions.containsMatchIn(appBuild.orEmpty())) {
+        report += "WARNING • A dynamic '+' dependency version was detected; pin a fixed version for reproducible builds."
+    }
     val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
     if (allSource.contains("TODO") || allSource.contains("FIXME")) report += "WARNING • TODO/FIXME markers remain in source files."
     if (allSource.contains("fun main(") && manifest != null) report += "INFO • A main() function was found; confirm the Android launcher Activity is also implemented."
