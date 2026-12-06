@@ -581,6 +581,7 @@ private fun NovaAiApp() {
     var trimCropTop by rememberSaveable { mutableFloatStateOf(0f) }
     var trimCropBottom by rememberSaveable { mutableFloatStateOf(0f) }
     var imageDurationText by rememberSaveable { mutableStateOf("5") }
+    var exportFrameRate by rememberSaveable { mutableIntStateOf(VideoExportFrameRate.normalize(prefs.getInt("scene_export_fps", 30))) }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
     var sceneReelBusy by remember { mutableStateOf(false) }
@@ -664,7 +665,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate)
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1335,6 +1336,19 @@ private fun NovaAiApp() {
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Create a single MP4 with optional title cards, ordered scenes, background music, voice-over and embedded subtitles. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
+                                    Text("OUTPUT FRAME RATE • $exportFrameRate FPS", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        VideoExportFrameRate.SUPPORTED.forEach { fps ->
+                                            OutlinedButton(
+                                                onClick = {
+                                                    exportFrameRate = fps
+                                                    prefs.edit().putInt("scene_export_fps", fps).apply()
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text(if (exportFrameRate == fps) "✓ $fps FPS" else "$fps FPS") }
+                                        }
+                                    }
+                                    Text("24 FPS • cinematic motion   |   30 FPS • standard   |   60 FPS • smoother motion. Final support depends on the device encoder.", color = muted, fontSize = 10.sp)
                                     OutlinedTextField(value = imageDurationText, onValueChange = { imageDurationText = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Default image duration (2–20 seconds)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     OutlinedTextField(value = openingTitle, onValueChange = { value -> openingTitle = value.take(60); prefs.edit().putString("opening_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Opening title (optional)") }, singleLine = true)
                                     OutlinedTextField(value = endingTitle, onValueChange = { value -> endingTitle = value.take(60); prefs.edit().putString("ending_title", value.take(60)).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Closing title (optional)") }, singleLine = true)
@@ -1519,7 +1533,7 @@ private fun NovaAiApp() {
                                                             voiceoverAudioUri, exportScenes.map { it.durationSeconds.coerceIn(2, 20) },
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
-                                                            musicVolume, voiceoverVolume)
+                                                            musicVolume, voiceoverVolume, exportFrameRate)
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
