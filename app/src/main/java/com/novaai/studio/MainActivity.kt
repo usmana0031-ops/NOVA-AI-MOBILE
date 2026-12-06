@@ -494,6 +494,8 @@ private fun NovaAiApp() {
     var videoBusy by remember { mutableStateOf(false) }
     var sceneReelBusy by remember { mutableStateOf(false) }
     var burnInSubtitles by rememberSaveable { mutableStateOf(true) }
+    var subtitleFontSize by rememberSaveable { mutableFloatStateOf(prefs.getFloat("subtitle_font_size", 25f).coerceIn(18f, 32f)) }
+    var subtitleBottomPadding by rememberSaveable { mutableFloatStateOf(prefs.getFloat("subtitle_bottom_padding", 18f).coerceIn(8f, 56f)) }
     var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
     var assistantPrompt by rememberSaveable { mutableStateOf("") }
     var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
@@ -572,7 +574,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt())
                     sceneReelStatus = "Scene reel MP4 exported with title cards and selected audio tracks. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1019,6 +1021,10 @@ private fun NovaAiApp() {
                                         }
                                         Switch(checked = burnInSubtitles, onCheckedChange = { burnInSubtitles = it })
                                     }
+                                    Text("SUBTITLE FONT SIZE • ${subtitleFontSize.toInt()} px", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Slider(value = subtitleFontSize, onValueChange = { subtitleFontSize = it; prefs.edit().putFloat("subtitle_font_size", it).apply() }, valueRange = 18f..32f)
+                                    Text("SUBTITLE POSITION • ${subtitleBottomPadding.toInt()} px from bottom", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Slider(value = subtitleBottomPadding, onValueChange = { subtitleBottomPadding = it; prefs.edit().putFloat("subtitle_bottom_padding", it).apply() }, valueRange = 8f..56f)
                                     Button(onClick = { sceneReelExportLauncher.launch("NOVA_scene_reel.mp4") }, enabled = plan.any { !it.mediaUri.isNullOrBlank() } && !sceneReelBusy, modifier = Modifier.fillMaxWidth()) { Text(if (sceneReelBusy) "Composing MP4…" else "Export scenes + audio as MP4") }
                                     Text(sceneReelStatus, color = if (sceneReelStatus.contains("exported") || sceneReelStatus.contains("successfully")) Color(0xFF86EFAC) else Color(0xFFFFD166), fontSize = 12.sp)
 
