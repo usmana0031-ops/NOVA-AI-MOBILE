@@ -403,6 +403,8 @@ private fun NovaAiApp() {
     var savedCharacter by rememberSaveable { mutableStateOf(prefs.getString("saved_character", "") ?: "") }
     var characterImageUri by rememberSaveable { mutableStateOf(prefs.getString("character_image_uri", "") ?: "") }
     var characters by remember { mutableStateOf(readCharacters(prefs.getString("characters_json", "[]"))) }
+    var selectedCharacterName by rememberSaveable { mutableStateOf(prefs.getString("selected_character_name", "") ?: "") }
+    var characterMenuOpen by remember { mutableStateOf(false) }
     var allowPaid by rememberSaveable { mutableStateOf(false) }
     var autoModel by rememberSaveable { mutableStateOf(true) }
     var endpoint by rememberSaveable { mutableStateOf(prefs.getString("api_endpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
@@ -817,6 +819,30 @@ private fun NovaAiApp() {
                                         label = { Text("Describe your story idea") },
                                         placeholder = { Text("Example: A young inventor discovers a hidden city...") }, minLines = 3
                                     )
+                                    Box {
+                                        OutlinedButton(onClick = { characterMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(if (selectedCharacterName.isBlank()) "＋ Choose a character profile" else "Character continuity: $selectedCharacterName")
+                                        }
+                                        DropdownMenu(expanded = characterMenuOpen, onDismissRequest = { characterMenuOpen = false }) {
+                                            DropdownMenuItem(text = { Text("No character profile") }, onClick = {
+                                                selectedCharacterName = ""
+                                                prefs.edit().remove("selected_character_name").apply()
+                                                characterMenuOpen = false
+                                            })
+                                            characters.forEach { profile ->
+                                                DropdownMenuItem(text = { Text(profile.name) }, onClick = {
+                                                    selectedCharacterName = profile.name
+                                                    prefs.edit().putString("selected_character_name", profile.name).apply()
+                                                    characterMenuOpen = false
+                                                })
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        if (selectedCharacterName.isBlank()) "Optional: select a saved character to keep appearance and personality consistent across every scene."
+                                        else "The selected character's saved appearance and personality will be included in every scene prompt.",
+                                        color = muted, fontSize = 11.sp
+                                    )
                                     OutlinedTextField(value = sceneCountText, onValueChange = { sceneCountText = it.filter(Char::isDigit).take(3) }, modifier = Modifier.fillMaxWidth(), label = { Text("Number of scenes (1–100)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                                     OutlinedButton(onClick = { storyMediaPicker.launch(arrayOf("image/*", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add images / video from gallery") }
                                     Text(if (selectedMedia.isEmpty()) "No visual references added." else "${selectedMedia.size} media file(s) saved on this phone.", color = cyan, fontSize = 12.sp)
@@ -826,7 +852,11 @@ private fun NovaAiApp() {
                                             TextButton(onClick = { selectedMedia = selectedMedia.filterNot { it == mediaUri } }) { Text("Remove", color = Color(0xFFFCA5A5)) }
                                         }
                                     }
-                                    Button(onClick = { plan = createLocalPlan(prompt, (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)); aiResult = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                    Button(onClick = {
+                                        val character = characters.firstOrNull { it.name == selectedCharacterName }
+                                        plan = createLocalPlan(prompt, (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100), character?.name.orEmpty(), character?.description.orEmpty())
+                                        aiResult = ""
+                                    }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                         Text("Build ${(sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)}-scene offline plan")
                                     }
                                     OutlinedButton(
@@ -839,7 +869,9 @@ private fun NovaAiApp() {
                                                     val result = withContext(Dispatchers.IO) {
                                                         AiClient.generateStory(
                                                             endpoint, model, apiKey,
-                                                            prompt + if (savedCharacter.isNotBlank()) "\n\nKeep this saved character consistent in every scene: $savedCharacter" else "",
+                                                            prompt + characters.firstOrNull { it.name == selectedCharacterName }?.let {
+                                                                "\n\n" + CharacterContinuity.build(it.name, it.description)
+                                                            }.orEmpty(),
                                                             (sceneCountText.toIntOrNull() ?: 20).coerceIn(1, 100)
                                                         )
                                                     }
@@ -1328,8 +1360,14 @@ private fun NovaAiApp() {
     }
 }
 
-private fun createLocalPlan(rawPrompt: String, requestedCount: Int = 20): List<ScenePlan> {
-    return StoryPlanner.create(rawPrompt, requestedCount).map { draft ->
+private fun createLocalPlan(
+    rawPrompt: String,
+    requestedCount: Int = 20,
+    characterName: String = "",
+    characterDescription: String = ""
+): List<ScenePlan> {
+    val continuity = CharacterContinuity.build(characterName, characterDescription)
+    return StoryPlanner.create(rawPrompt, requestedCount, continuity).map { draft ->
         ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
     }
 }

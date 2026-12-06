@@ -123,3 +123,27 @@ class StoryPlannerTest {
         assertTrue(StoryPlanner.create("", 0).first().visual.contains("an unexpected adventure"))
     }
 }
+
+
+class CharacterContinuityTest {
+    @Test
+    fun buildsStableCharacterIdentityInstructions() {
+        val result = CharacterContinuity.build("Ethan", "25-year-old man, short dark hair, navy jacket")
+        assertTrue(result.contains("Character: Ethan"))
+        assertTrue(result.contains("short dark hair"))
+        assertTrue(result.contains("Do not redesign"))
+    }
+
+    @Test
+    fun blankProfileDoesNotAddCharacterLock() {
+        assertEquals("", CharacterContinuity.build("", "appearance"))
+        assertEquals("", CharacterContinuity.build("Ethan", "  "))
+    }
+
+    @Test
+    fun profileWhitespaceAndLengthAreNormalized() {
+        val result = CharacterContinuity.build("  Ethan   Vale ", "  short   dark hair  ")
+        assertTrue(result.contains("Character: Ethan Vale"))
+        assertTrue(result.contains("short dark hair"))
+    }
+}

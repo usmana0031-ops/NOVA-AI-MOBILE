@@ -70,7 +70,7 @@ internal object StoryPlanner {
             "Narrator: The world was not the same, and neither was the one who faced it.\nHero: This is only the beginning.")
     )
 
-    fun create(rawPrompt: String, requestedCount: Int = 20): List<StorySceneDraft> {
+    fun create(rawPrompt: String, requestedCount: Int = 20, characterContinuity: String = ""): List<StorySceneDraft> {
         val idea = rawPrompt.trim().removeSuffix(".").ifBlank { "an unexpected adventure" }
         val count = requestedCount.coerceIn(1, 100)
         return (0 until count).map { index ->
@@ -84,7 +84,9 @@ internal object StoryPlanner {
             StorySceneDraft(
                 title = "SCENE $sceneNumber — ${beat.title}$chapterLabel",
                 visual = beat.visual.replace("$IDEA", idea) +
-                    " Story idea: $idea. Maintain the established character appearance, location geography, props, and visual motif. Scene $sceneNumber of $count.",
+                    " Story idea: $idea. Maintain the established character appearance, location geography, props, and visual motif. " +
+                    characterContinuity.takeIf { it.isNotBlank() }?.let { "CHARACTER CONTINUITY LOCK: $it " }.orEmpty() +
+                    "Scene $sceneNumber of $count.",
                 action = beat.action.replace("$IDEA", idea) +
                     if (sceneNumber < count) " The outcome must create a concrete cause for Scene $nextNumber." else " This is the final scene; deliver a satisfying payoff.",
                 dialogue = beat.dialogue
