@@ -17,6 +17,7 @@ This repository is an actively developed Android application. A successful GitHu
 ## Implemented capabilities
 
 - Local story and scene planning, character profiles and continuity prompts.
+- Personal AI responses can now be transferred directly into Story Studio as an editable story brief.
 - Compatible cloud AI text generation and model discovery using a user-configured provider.
 - Device-local Android text-to-speech and voice-over planning/export.
 - Scene media assignment, ordering, duplication, durations and transition pauses.
