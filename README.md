@@ -21,7 +21,8 @@ This repository is an actively developed Android application. A successful GitHu
 - Device-local Android text-to-speech and voice-over planning/export.
 - Scene media assignment, ordering, duplication, durations and transition pauses.
 - Bounded 50-step scene-edit undo/redo history for text, timing, transitions, media assignment and ordering changes.
-- Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls.
+- Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls, plus adjustable track-level fade-in/fade-out envelopes.
+- Source-decoded audio waveform previews for selected background music and separate voice-over tracks.
 - Video trim/export with 90-degree rotation, independent four-edge freeform crop, and centered 9:16, 16:9, 1:1 and 4:5 aspect-ratio presets derived from source dimensions.
 - Trim range validation against the source video's duration.
 - Versioned ZIP workspace backup/restore, including referenced media, with archive size/path protections and cleanup after failed restores.
@@ -32,7 +33,7 @@ This repository is an actively developed Android application. A successful GitHu
 
 - AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage. A provider must be selected/configured and any cloud upload/paid usage must be explicitly approved by the owner.
 - The current timeline is scene-based with separate video/music/voice-over layer previews. Video scenes can be split at the midpoint into two persistent source-time ranges and both segments are respected during MP4 export. True drag-and-drop multi-track clip placement, free-position razor editing, clip-level speed controls, keyframes and advanced transitions remain future work.
-- Audio fade envelopes, waveform rendering and per-clip audio automation are not yet implemented.
+- Per-clip audio automation and target-device waveform/export verification remain outstanding; current fades apply to the complete music and voice-over tracks.
 - Video crop supports independent edge insets and centered aspect-ratio presets; a live crop preview is not yet implemented.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
 - A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys. The repository workflow currently produces a debug APK only.
