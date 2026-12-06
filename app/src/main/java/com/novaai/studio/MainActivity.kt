@@ -423,7 +423,7 @@ private fun NovaAiApp() {
     var titleDurationText by rememberSaveable { mutableStateOf("3") }
     var selectedLanguageTag by rememberSaveable { mutableStateOf(Locale.getDefault().toLanguageTag()) }
     var selectedVoiceName by rememberSaveable { mutableStateOf("") }
-    var characterVoiceAssignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var characterVoiceAssignments by remember { mutableStateOf(CharacterVoiceAssignments.decode(prefs.getString("character_voice_assignments", null))) }
     var voiceAssignmentMenuSpeaker by remember { mutableStateOf<String?>(null) }
     var languageMenuOpen by remember { mutableStateOf(false) }
     var voiceMenuOpen by remember { mutableStateOf(false) }
@@ -666,6 +666,9 @@ private fun NovaAiApp() {
                 codeLabNotice = "Restored saved workspace."
             } catch (_: Exception) { codeLabNotice = "Saved workspace could not be read." }
         }
+    }
+    LaunchedEffect(characterVoiceAssignments) {
+        prefs.edit().putString("character_voice_assignments", CharacterVoiceAssignments.encode(characterVoiceAssignments)).apply()
     }
     LaunchedEffect(selectedMedia) {
         val mediaJson = JSONArray()
