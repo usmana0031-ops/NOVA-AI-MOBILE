@@ -7,6 +7,14 @@ internal data class VideoTrimRange(val startMs: Long, val endMs: Long) {
         require(endMs <= MAX_DURATION_MS) { "Trim range cannot exceed 24 hours." }
     }
 
+    fun requireWithinDuration(durationMs: Long): VideoTrimRange {
+        require(durationMs > 0L) { "The selected video duration could not be determined." }
+        require(endMs <= durationMs) {
+            "Trim end (${endMs / 1000}s) exceeds the source video duration (${durationMs / 1000}s)."
+        }
+        return this
+    }
+
     companion object {
         private const val MAX_DURATION_MS = 24L * 60L * 60L * 1000L
 

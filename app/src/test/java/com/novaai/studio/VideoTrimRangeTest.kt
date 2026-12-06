@@ -25,6 +25,23 @@ class VideoTrimRangeTest {
         assertThrows(IllegalArgumentException::class.java) { VideoTrimRange.fromSeconds("9223372036854775", "9223372036854776") }
     }
 
+    @Test fun acceptsRangeWithinSourceDuration() {
+        val range = VideoTrimRange(2_000L, 15_000L)
+        assertEquals(range, range.requireWithinDuration(15_000L))
+    }
+
+    @Test fun rejectsRangeBeyondSourceDuration() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VideoTrimRange(2_000L, 15_001L).requireWithinDuration(15_000L)
+        }
+    }
+
+    @Test fun rejectsUnknownSourceDuration() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VideoTrimRange(0L, 1_000L).requireWithinDuration(0L)
+        }
+    }
+
     @Test fun rejectsRangesBeyondTwentyFourHours() {
         assertThrows(IllegalArgumentException::class.java) { VideoTrimRange(0L, 86_400_001L) }
     }

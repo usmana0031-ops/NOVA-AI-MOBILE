@@ -163,6 +163,15 @@ object VideoEditor {
         require(mime?.startsWith("video/") == true) { "Select a supported video file." }
         context.contentResolver.openAssetFileDescriptor(input, "r")?.use { }
             ?: throw IllegalStateException("Could not open the selected video.")
+        val sourceDurationMs = MediaMetadataRetriever().run {
+            try {
+                setDataSource(context, input)
+                extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            } finally {
+                release()
+            }
+        } ?: throw IllegalArgumentException("Could not read the source video duration. Try another video file.")
+        range.requireWithinDuration(sourceDurationMs)
 
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(range.startMs)
