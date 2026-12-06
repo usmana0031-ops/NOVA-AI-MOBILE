@@ -29,7 +29,7 @@ internal object WorkspaceArchive {
         collectUris(characters, refs)
         require(refs.size <= MAX_MEDIA_COUNT) { "Too many media references." }
         val mediaMap = JSONObject()
-        refs.forEachIndexed { index, uri -> mediaMap.put(uri, "media/media-\${index + 1}.bin") }
+        refs.forEachIndexed { index, uri -> mediaMap.put(uri, "media/media-${index + 1}.bin") }
         val manifest = JSONObject().put("format", FORMAT).put("version", VERSION)
             .put("exportedAt", System.currentTimeMillis()).put("projects", projects)
             .put("characters", characters).put("mediaMap", mediaMap)
@@ -86,8 +86,9 @@ internal object WorkspaceArchive {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) { zip.closeEntry(); continue }
                     require(isSafeMediaEntry(entry.name) && entry.name in expected.values) { "Unsafe or unexpected ZIP entry." }
-                    require(restored.values.none { it == entry.name }) { "Duplicate media entry." }
-                    val file = File(root, "restore-\${UUID.randomUUID()}.bin")
+                    require(!restored.containsKey(entry.name)) { "Duplicate media entry." }
+                    val file = File(root, "restore-${UUID.randomUUID()}.bin")
+                    created += file
                     FileOutputStream(file).use { output ->
                         val buffer = ByteArray(65536)
                         var item = 0L
@@ -100,7 +101,6 @@ internal object WorkspaceArchive {
                             output.write(buffer, 0, n)
                         }
                     }
-                    created += file
                     restored[entry.name] = Uri.fromFile(file).toString()
                     count++
                     zip.closeEntry()

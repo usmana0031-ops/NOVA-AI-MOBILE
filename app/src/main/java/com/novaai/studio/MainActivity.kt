@@ -456,8 +456,8 @@ private fun NovaAiApp() {
                 withContext(Dispatchers.IO) { WorkspaceArchive.export(context, uri, writeProjects(projects), writeCharacters(characters)) }
             }
             projectNotice = result.fold(
-                { "Complete workspace ZIP exported with \${it} media file(s)." },
-                { "Backup export failed: \${it.message ?: "unknown error"}" }
+                { "Complete workspace ZIP exported with ${it} media file(s)." },
+                { "Backup export failed: ${it.message ?: "unknown error"}" }
             )
         }
     }
@@ -475,9 +475,9 @@ private fun NovaAiApp() {
                 if (saved) {
                     projects = mergedProjects
                     characters = mergedCharacters
-                    projectNotice = "Workspace restored: \${importedProjects.size} project(s), \${importedCharacters.size} character(s), \${archive.mediaCount} media file(s)."
+                    projectNotice = "Workspace restored: ${importedProjects.size} project(s), ${importedCharacters.size} character(s), ${archive.mediaCount} media file(s)."
                 } else projectNotice = "Media restored, but project metadata could not be saved. Existing workspace was left unchanged."
-            }.onFailure { projectNotice = "Backup import failed: \${it.message ?: "invalid archive"}" }
+            }.onFailure { projectNotice = "Backup import failed: ${it.message ?: "invalid archive"}" }
         }
     }
     val backgroundAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
