@@ -85,7 +85,7 @@ The project is complete only when:
 
 ## Current known gaps from the source audit
 
-- True drag-and-drop multi-track placement, clip-level keyframe/speed controls, and live crop preview. Midpoint video splitting is implemented with persistent source ranges and export integration.
+- True drag-and-drop multi-track placement and clip-level keyframe/speed controls remain outstanding. Midpoint video splitting is implemented with persistent source ranges and export integration.
 - Source-decoded audio waveform previews for background music and voice-over, plus adjustable export-level fade-in/fade-out envelopes; per-clip audio automation and on-device waveform/export verification remain outstanding.
 - Live crop preview and aspect-ratio presets are implemented in source; Motorola device verification remains outstanding.
 - End-to-end AI image generation, text-to-video generation, manga panel/sequence generation and multi-provider capability discovery need implementation and live smoke tests. Do not label partially implemented provider UI as a completed feature.
