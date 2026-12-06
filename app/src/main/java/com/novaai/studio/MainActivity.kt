@@ -155,6 +155,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     val manifest = fileEnding("app/src/main/AndroidManifest.xml", "src/main/AndroidManifest.xml")
     val kotlinFiles = files.filterKeys { it.endsWith(".kt", true) }
     val javaFiles = files.filterKeys { it.endsWith(".java", true) }
+    val xmlFiles = files.filterKeys { it.endsWith(".xml", true) }
     if (settings == null) report += "ERROR • Missing settings.gradle or settings.gradle.kts."
     else {
         report += "PASS • Gradle settings file found."
@@ -179,6 +180,28 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     }
     if (kotlinFiles.isEmpty() && javaFiles.isEmpty()) report += "ERROR • No Kotlin or Java source files found."
     else report += "PASS • Found ${kotlinFiles.size} Kotlin and ${javaFiles.size} Java source file(s)."
+    if (xmlFiles.isEmpty()) {
+        report += "INFO • No XML resource files were included in this workspace."
+    } else {
+        var validXml = 0
+        xmlFiles.forEach { (path, content) ->
+            try {
+                val parser = android.util.Xml.newPullParser()
+                parser.setInput(java.io.StringReader(content))
+                while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) { }
+                validXml++
+            } catch (e: Exception) {
+                report += "ERROR • XML parse failed in $path: ${e.message?.take(140) ?: "malformed XML"}"
+            }
+        }
+        report += if (validXml == xmlFiles.size) "PASS • All ${xmlFiles.size} XML file(s) are well-formed." else "WARNING • ${xmlFiles.size - validXml} of ${xmlFiles.size} XML file(s) need correction."
+    }
+    val resourceFiles = files.keys.filter { it.contains("/src/main/res/") }
+    val invalidResourceNames = resourceFiles.filter { path ->
+        val name = path.substringAfterLast('/').substringBeforeLast('.')
+        !name.matches(Regex("[a-z0-9_]+")) || name.firstOrNull()?.isDigit() == true
+    }
+    if (invalidResourceNames.isNotEmpty()) report += "WARNING • Android resource filenames should use lowercase letters, digits and underscores: ${invalidResourceNames.take(5).joinToString()}"
     val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
     if (allSource.contains("TODO") || allSource.contains("FIXME")) report += "WARNING • TODO/FIXME markers remain in source files."
     if (allSource.contains("fun main(") && manifest != null) report += "INFO • A main() function was found; confirm the Android launcher Activity is also implemented."
