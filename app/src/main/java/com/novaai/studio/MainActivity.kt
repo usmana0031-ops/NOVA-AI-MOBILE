@@ -26,7 +26,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +41,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -72,7 +75,99 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
     return (end - scene.clipStartMs).coerceIn(1L, requested)
 }
 
+private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
+private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
+
+private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
+    val array = JSONArray(raw ?: "[]")
+    (0 until array.length()).mapNotNull { i ->
+        val p = array.getJSONObject(i)
+        val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val duration = p.optLong("durationMs")
+        val track = runCatching { TimelineTrack.valueOf(p.optString("track")) }.getOrNull()
+        if (duration <= 0L || track !in listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER)) null else
+            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optLong("sourceStartMs").coerceIn(0L, duration - 1L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("sourceEndMs", duration).coerceIn(p.optLong("sourceStartMs").coerceIn(0L, duration - 1L) + 1L, duration), p.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.25f, 4f), p.optLong("fadeInMs").coerceIn(0L, 60_000L), p.optLong("fadeOutMs").coerceIn(0L, 60_000L))
+    }.take(MultiTrackTimeline.MAX_CLIPS)
+}.getOrDefault(emptyList())
+
+private fun writeAudioLayers(items: List<AudioLayerClip>): String {
+    val array = JSONArray()
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("track", p.track.name).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("sourceStartMs", p.sourceStartMs).put("sourceEndMs", p.sourceEndMs).put("gain", p.gain.toDouble()).put("playbackSpeed", p.playbackSpeed.toDouble()).put("fadeInMs", p.fadeInMs).put("fadeOutMs", p.fadeOutMs)) }
+    return array.toString()
+}
+
+private fun readSoundEffects(raw: String?): List<SoundEffectClip> = runCatching {
+    val array = JSONArray(raw ?: "[]")
+    (0 until array.length()).mapNotNull { i ->
+        val p = array.getJSONObject(i)
+        val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val duration = p.optLong("durationMs")
+        if (duration <= 0L) null else {
+            val fades = SoundEffectFadeSettings.fromRaw(p.optLong("fadeInMs"), p.optLong("fadeOutMs"), duration)
+            SoundEffectClip(p.optString("id").ifBlank { "sfx_$i" }, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), fades.fadeInMs, fades.fadeOutMs)
+        }
+    }.take(MultiTrackTimeline.MAX_CLIPS)
+}.getOrDefault(emptyList())
+
+private fun writeSoundEffects(items: List<SoundEffectClip>): String {
+    val array = JSONArray()
+    items.forEach { p -> array.put(JSONObject().put("id", p.id).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("gain", p.gain.toDouble()).put("fadeInMs", p.fadeInMs).put("fadeOutMs", p.fadeOutMs)) }
+    return array.toString()
+}
+
+private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try { retriever.setDataSource(context, uri); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L } ?: error("Audio duration could not be read") } finally { retriever.release() }
+}
+
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut", val clipStartMs: Long = 0L, val clipEndMs: Long? = null)
+
+private fun buildProjectExportTimeline(
+    scenes: List<ScenePlan>,
+    musicUri: Uri?,
+    voiceoverUri: Uri?,
+    openingTitle: String,
+    endingTitle: String,
+    titleDurationSeconds: Int,
+    musicGain: Float,
+    voiceoverGain: Float,
+    audioLayers: List<AudioLayerClip> = emptyList(),
+    soundEffects: List<SoundEffectClip> = emptyList()
+): MultiTrackTimeline {
+    if (scenes.isEmpty()) return MultiTrackTimeline()
+    val durations = scenes.map(::sceneTimelineDurationMs)
+    val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1_000L
+    val openingMs = if (openingTitle.isNotBlank()) titleDurationMs else 0L
+    val endingMs = if (endingTitle.isNotBlank()) titleDurationMs else 0L
+    val transitions = scenes.map { it.transitionAfter }
+    val slots = SceneTimeline.buildSceneSlots(durations, transitions, openingMs)
+    val fullDuration = SceneTimeline.calculateTotalDurationMs(
+        durations, transitions, openingMs, endingMs
+    )
+    val base = ProjectTimelineFactory.build(
+        scenes = scenes.map { ProjectTimelineScene(it.mediaUri.orEmpty(), it.clipStartMs) },
+        sceneSlots = slots,
+        musicUri = musicUri?.toString(),
+        voiceoverUri = voiceoverUri?.toString(),
+        durationMs = fullDuration,
+        musicGain = musicGain,
+        voiceoverGain = voiceoverGain
+    )
+    val withAudioLayers = audioLayers.fold(base) { timeline, clip ->
+        val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
+        val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
+        val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((fullDuration - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
+        if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
+            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = clip.fadeInMs, fadeOutMs = clip.fadeOutMs))
+    }
+    return soundEffects.fold(withAudioLayers) { timeline, effect ->
+        val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
+        val sourceEnd = minOf(effect.durationMs, (fullDuration - start).coerceAtLeast(0L))
+        if (fullDuration <= start || sourceEnd <= 0L) timeline else
+            timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain, fadeInMs = effect.fadeInMs.coerceAtMost(sourceEnd), fadeOutMs = effect.fadeOutMs.coerceAtMost(sourceEnd)))
+    }
+}
+
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String, val selectedMedia: List<String> = emptyList(), val backgroundAudioUri: String? = null, val voiceoverAudioUri: String? = null, val openingTitle: String = "", val endingTitle: String = "", val titleDurationSeconds: Int = 3, val voiceText: String = "")
 private data class BundleCheck(val files: Int, val errors: List<String>, val warnings: List<String>)
 
@@ -475,8 +570,16 @@ private fun NovaAiApp() {
     var selectedMedia by remember { mutableStateOf<List<Uri>>(try { val saved = JSONArray(prefs.getString("selected_media", "[]") ?: "[]"); (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { v -> v.isNotBlank() }?.let(Uri::parse) } } catch (_: Exception) { emptyList() }) }
     var backgroundAudioUri by remember { mutableStateOf(prefs.getString("background_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
+    var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
+    var audioLayers by remember { mutableStateOf(readAudioLayers(prefs.getString("audio_layers_json", "[]"))) }
+    var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
+    var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
+    var automaticDuckingEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("automatic_ducking_enabled", true)) }
+    var duckingGain by remember { mutableFloatStateOf(prefs.getFloat("ducking_gain", 0.35f).coerceIn(0f, 1f)) }
+    var duckingAttackMs by remember { mutableFloatStateOf(prefs.getFloat("ducking_attack_ms", 120f).coerceIn(0f, 1000f)) }
+    var duckingReleaseMs by remember { mutableFloatStateOf(prefs.getFloat("ducking_release_ms", 280f).coerceIn(0f, 2000f)) }
     var musicFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_in_seconds", 1.2f).coerceIn(0f, 8f)) }
     var musicFadeOutSeconds by remember { mutableFloatStateOf(prefs.getFloat("music_fade_out_seconds", 2f).coerceIn(0f, 8f)) }
     var voiceFadeInSeconds by remember { mutableFloatStateOf(prefs.getFloat("voice_fade_in_seconds", 0.15f).coerceIn(0f, 5f)) }
@@ -547,6 +650,33 @@ private fun NovaAiApp() {
             voiceoverAudioUri = uri
             prefs.edit().putString("voiceover_audio_uri", uri.toString()).apply()
         }
+    }
+    val musicLayersPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            AudioLayerClip("music_${System.currentTimeMillis()}_$index", TimelineTrack.MUSIC, uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} music clip(s) added." }
+        else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more music files."
+    }
+    val voiceLayersPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            AudioLayerClip("voice_${System.currentTimeMillis()}_$index", TimelineTrack.VOICEOVER, uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} voice-over clip(s) added." }
+        else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more voice-over files."
+    }
+    val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            SoundEffectClip("sfx_${System.currentTimeMillis()}_${soundEffects.size}_$index", uri.toString(), readAudioDurationMs(context, uri))
+        }.getOrNull() }
+        if (additions.isNotEmpty()) {
+            soundEffects = (soundEffects + additions).take(MultiTrackTimeline.MAX_CLIPS)
+            prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
+            soundEffectNotice = "${additions.size} sound effect(s) added."
+        } else if (uris.isNotEmpty()) soundEffectNotice = "Audio duration could not be read; choose another audio file."
     }
     val characterImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -686,7 +816,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds)
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1409,6 +1539,30 @@ private fun NovaAiApp() {
                                     openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L
                                 )
                             }.getOrDefault(emptyList())
+                            val baseEditorTimeline = runCatching {
+                                ProjectTimelineFactory.build(
+                                    scenes = previewScenes.map { ProjectTimelineScene(it.mediaUri.orEmpty(), it.clipStartMs) },
+                                    sceneSlots = sceneSlots,
+                                    musicUri = backgroundAudioUri?.toString(),
+                                    voiceoverUri = voiceoverAudioUri?.toString(),
+                                    durationMs = estimatedRuntimeMs,
+                                    musicGain = musicVolume,
+                                    voiceoverGain = voiceoverVolume
+                                )
+                            }.getOrDefault(MultiTrackTimeline())
+                            val editorTimeline = runCatching {
+                                val withAudioLayers = audioLayers.fold(baseEditorTimeline) { timeline, clip ->
+                                    val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
+                                    val start = clip.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
+                                    val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((estimatedRuntimeMs - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
+                                    if (sourceEnd <= sourceStart || estimatedRuntimeMs <= start) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = clip.fadeInMs, fadeOutMs = clip.fadeOutMs))
+                                }
+                                soundEffects.fold(withAudioLayers) { timeline, effect ->
+                                    val start = effect.startMs.coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))
+                                    val sourceEnd = minOf(effect.durationMs, (estimatedRuntimeMs - start).coerceAtLeast(0L))
+                                    if (sourceEnd <= 0L) timeline else timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain, fadeInMs = effect.fadeInMs.coerceAtMost(sourceEnd), fadeOutMs = effect.fadeOutMs.coerceAtMost(sourceEnd)))
+                                }
+                            }.getOrDefault(baseEditorTimeline)
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
@@ -1512,6 +1666,69 @@ private fun NovaAiApp() {
                                                           modifier = Modifier.weight(1f)
                                                       ) { Text("＋ Duplicate") }
                                                  }
+                                                 val sourceRange = runCatching {
+                                                     SceneSourceRange(
+                                                         scene.clipStartMs,
+                                                         scene.clipEndMs ?: Math.addExact(
+                                                             scene.clipStartMs,
+                                                             scene.durationSeconds.coerceIn(2, 20) * 1_000L
+                                                         )
+                                                     )
+                                                 }.getOrNull()
+                                                 if (sourceRange != null) {
+                                                     Text(
+                                                         "SOURCE TRIM • ${SceneTimeline.formatDuration(sourceRange.startMs)} – ${SceneTimeline.formatDuration(sourceRange.endMs)}",
+                                                         color = muted,
+                                                         fontSize = 10.sp
+                                                     )
+                                                     Row(
+                                                         Modifier.fillMaxWidth(),
+                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                     ) {
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 runCatching {
+                                                                     val trimmed = SceneSourceTrim.trimStart(sourceRange)
+                                                                     applySceneEdit(plan.mapIndexed { index, item ->
+                                                                         if (index == sourceIndex) item.copy(
+                                                                             clipStartMs = trimmed.startMs,
+                                                                             clipEndMs = trimmed.endMs
+                                                                         ) else item
+                                                                     })
+                                                                     projectNotice = "Trimmed 0.5 seconds from the start of ${scene.title}."
+                                                                 }.onFailure { projectNotice = it.message ?: "Could not trim scene start." }
+                                                             },
+                                                             enabled = sourceRange.durationMs > SceneSourceTrim.MIN_CLIP_DURATION_MS,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Trim start") }
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 runCatching {
+                                                                     val trimmed = SceneSourceTrim.trimEnd(sourceRange)
+                                                                     applySceneEdit(plan.mapIndexed { index, item ->
+                                                                         if (index == sourceIndex) item.copy(
+                                                                             clipStartMs = trimmed.startMs,
+                                                                             clipEndMs = trimmed.endMs
+                                                                         ) else item
+                                                                     })
+                                                                     projectNotice = "Trimmed 0.5 seconds from the end of ${scene.title}."
+                                                                 }.onFailure { projectNotice = it.message ?: "Could not trim scene end." }
+                                                             },
+                                                             enabled = sourceRange.durationMs > SceneSourceTrim.MIN_CLIP_DURATION_MS,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Trim end") }
+                                                         OutlinedButton(
+                                                             onClick = {
+                                                                 applySceneEdit(plan.mapIndexed { index, item ->
+                                                                     if (index == sourceIndex) item.copy(clipStartMs = 0L, clipEndMs = null) else item
+                                                                 })
+                                                                 projectNotice = "Source trim reset for ${scene.title}."
+                                                             },
+                                                             enabled = scene.clipStartMs != 0L || scene.clipEndMs != null,
+                                                             modifier = Modifier.weight(1f)
+                                                         ) { Text("Reset") }
+                                                     }
+                                                 }
                                                  val transitionMs = SceneTimeline.transitionPauseDurationMs(scene.transitionAfter)
                                                  if (slot.sceneIndex < sceneSlots.lastIndex && transitionMs > 0L) {
                                                      Text(
@@ -1534,23 +1751,82 @@ private fun NovaAiApp() {
                                         Surface(color = Color(0xFF123B4A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                 Text("VIDEO TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                                Text("${previewScenes.size} clips • ${SceneTimeline.formatDuration(estimatedRuntimeMs)}", color = Color(0xFF67E8F9), fontSize = 11.sp)
+                                                Text("${editorTimeline.clipsOn(TimelineTrack.VIDEO).size} clips • ${SceneTimeline.formatDuration(estimatedRuntimeMs)}", color = Color(0xFF67E8F9), fontSize = 11.sp)
                                             }
                                         }
                                         Surface(color = if (backgroundAudioUri != null) Color(0xFF3B2F16) else Color(0xFF202A3A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                 Text("MUSIC TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                                Text(if (backgroundAudioUri != null) "Looped to reel • ${(musicVolume * 100).toInt()}%" else "Not assigned", color = if (backgroundAudioUri != null) Color(0xFFFCD34D) else muted, fontSize = 11.sp)
+                                                Text(if (editorTimeline.clipsOn(TimelineTrack.MUSIC).isNotEmpty()) "Looped to reel • ${(musicVolume * 100).toInt()}%" else "Not assigned", color = if (backgroundAudioUri != null) Color(0xFFFCD34D) else muted, fontSize = 11.sp)
                                             }
                                         }
                                         Surface(color = if (voiceoverAudioUri != null) Color(0xFF183A2C) else Color(0xFF202A3A), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                 Text("VOICE-OVER TRACK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                                Text(if (voiceoverAudioUri != null) "Separate layer • ${(voiceoverVolume * 100).toInt()}%" else "Not assigned", color = if (voiceoverAudioUri != null) Color(0xFF86EFAC) else muted, fontSize = 11.sp)
+                                                Text(if (editorTimeline.clipsOn(TimelineTrack.VOICEOVER).isNotEmpty()) "Separate layer • ${(voiceoverVolume * 100).toInt()}%" else "Not assigned", color = if (voiceoverAudioUri != null) Color(0xFF86EFAC) else muted, fontSize = 11.sp)
                                             }
                                         }
                                     }
+                                    if (audioLayers.isNotEmpty()) {
+                                        Text("EDIT TIMELINE • CLIP POSITIONS", color = cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        AudioClipTimelineOverview(
+                                            clips = audioLayers,
+                                            durationMs = estimatedRuntimeMs,
+                                            onMoveClip = { clipId, startMs ->
+                                                audioLayers = audioLayers.map { if (it.id == clipId) it.copy(startMs = startMs) else it }
+                                                prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                            },
+                                            onTrimClip = { clipId, sourceStartMs, sourceEndMs ->
+                                                audioLayers = audioLayers.map { if (it.id == clipId) it.copy(sourceStartMs = sourceStartMs, sourceEndMs = sourceEndMs) else it }
+                                                prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                            }
+                                        )
+                                    }
                                     OutlinedButton(onClick = { backgroundAudioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (backgroundAudioUri == null) "＋ Add background music" else "Change background music") }
+                                    OutlinedButton(onClick = { musicLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple music clips") }
+                                    OutlinedButton(onClick = { voiceLayersPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add multiple voice-over clips") }
+                                    Text(audioLayerNotice, color = muted, fontSize = 11.sp)
+                                    audioLayers.forEachIndexed { index, clip ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (clip.track == TimelineTrack.MUSIC) Color(0xFF302817) else Color(0xFF173329))) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                 var waveformExpanded by remember(clip.id) { mutableStateOf(false) }
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("${if (clip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} ${index + 1} • ${clip.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
+                                                    TextButton(onClick = { audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
+                                                }
+                                                TextButton(onClick = { waveformExpanded = !waveformExpanded }) {
+    Text(if (waveformExpanded) "Hide decoded waveform" else "Show decoded waveform")
+}
+if (waveformExpanded) {
+    AudioWaveformPreview(Uri.parse(clip.uri), if (clip.track == TimelineTrack.MUSIC) Color(0xFFFCD34D) else Color(0xFF86EFAC))
+}
+Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = clip.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
+                                                Text("SOURCE IN • ${SceneTimeline.formatDuration(clip.sourceStartMs)}", color = muted, fontSize = 10.sp)
+                                                Slider(value = clip.sourceStartMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceStartMs = v.toLong().coerceIn(0L, clip.sourceEndMs - 1L)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..(clip.sourceEndMs - 1L).coerceAtLeast(1L).toFloat())
+                                                Text("SOURCE OUT • ${SceneTimeline.formatDuration(clip.sourceEndMs)}", color = muted, fontSize = 10.sp)
+                                                Slider(value = clip.sourceEndMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(sourceEndMs = v.toLong().coerceIn(clip.sourceStartMs + 1L, clip.durationMs)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = (clip.sourceStartMs + 1L).toFloat()..clip.durationMs.coerceAtLeast(clip.sourceStartMs + 1L).toFloat())
+                                                Text("PLAYBACK SPEED • ${"%.2f".format(clip.playbackSpeed)}x", color = Color(0xFF93C5FD), fontSize = 10.sp)
+                                                Slider(value = clip.playbackSpeed, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(playbackSpeed = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0.25f..4f)
+                                                Text("GAIN • ${(clip.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = clip.gain, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(gain = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..2f)
+                                                Text("FADE IN • ${(clip.fadeInMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = clip.fadeInMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeInMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..5_000f)
+                                                Text("FADE OUT • ${(clip.fadeOutMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = clip.fadeOutMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeOutMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..5_000f)
+                                                OutlinedButton(onClick = {
+                                                    val splitSource = clip.sourceStartMs + (clip.sourceEndMs - clip.sourceStartMs) / 2L
+                                                    val splitOffset = splitSource - clip.sourceStartMs
+                                                    if (splitSource > clip.sourceStartMs && splitSource < clip.sourceEndMs && audioLayers.size < MultiTrackTimeline.MAX_CLIPS) {
+                                                        val right = clip.copy(id = "${clip.id}_split_${System.currentTimeMillis()}", startMs = clip.startMs + (splitOffset / clip.playbackSpeed).toLong(), sourceStartMs = splitSource)
+                                                        audioLayers = audioLayers.flatMap { if (it.id == clip.id) listOf(it.copy(sourceEndMs = splitSource), right) else listOf(it) }
+                                                        prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                                        audioLayerNotice = "Clip split into two continuous audio segments."
+                                                    } else audioLayerNotice = "Clip cannot be split further or the track limit is reached."
+                                                }, modifier = Modifier.fillMaxWidth()) { Text("Split clip at midpoint") }
+                                            }
+                                        }
+                                    }
                                     if (backgroundAudioUri != null) {
                                         Text("Background music selected", color = Color(0xFF86EFAC), fontSize = 12.sp)
                                         AudioWaveformPreview(backgroundAudioUri!!, Color(0xFFFCD34D))
@@ -1582,6 +1858,53 @@ private fun NovaAiApp() {
                                         Text("VOICE FADE OUT • ${voiceFadeOutSeconds} sec", color = Color(0xFF86EFAC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         Slider(value = voiceFadeOutSeconds, onValueChange = { voiceFadeOutSeconds = it; prefs.edit().putFloat("voice_fade_out_seconds", it).apply() }, valueRange = 0f..5f)
                                     }
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("AUTOMATIC MUSIC DUCKING", color = Color(0xFF67E8F9), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text("Lower music while voice-over is active, then smoothly restore it.", color = muted, fontSize = 10.sp)
+                                                }
+                                                Switch(checked = automaticDuckingEnabled, onCheckedChange = {
+                                                    automaticDuckingEnabled = it
+                                                    prefs.edit().putBoolean("automatic_ducking_enabled", it).apply()
+                                                })
+                                            }
+                                            if (automaticDuckingEnabled) {
+                                                Text("MUSIC DURING SPEECH • ${(duckingGain * 100).toInt()}%", color = Color(0xFFFCD34D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingGain, onValueChange = { duckingGain = it; prefs.edit().putFloat("ducking_gain", it).apply() }, valueRange = 0f..1f)
+                                                Text("ATTACK • ${duckingAttackMs.toInt()} ms", color = Color(0xFF67E8F9), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingAttackMs, onValueChange = { duckingAttackMs = it; prefs.edit().putFloat("ducking_attack_ms", it).apply() }, valueRange = 0f..1000f)
+                                                Text("RELEASE • ${duckingReleaseMs.toInt()} ms", color = Color(0xFF67E8F9), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Slider(value = duckingReleaseMs, onValueChange = { duckingReleaseMs = it; prefs.edit().putFloat("ducking_release_ms", it).apply() }, valueRange = 0f..2000f)
+                                            } else {
+                                                Text("Music ducking is disabled. Music will keep its selected level during dialogue.", color = muted, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                    Divider(color = Color(0xFF344158))
+                                    Text("SOUND EFFECTS TRACK • ${soundEffects.size} CLIP(S)", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Import multiple SFX clips, place them on the reel timeline, adjust position and gain, then include them in MP4 export.", color = muted, fontSize = 11.sp)
+                                    OutlinedButton(onClick = { soundEffectPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add sound effects") }
+                                    soundEffects.forEachIndexed { index, effect ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24213D))) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("SFX ${index + 1} • ${effect.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
+                                                    TextButton(onClick = { soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
+                                                }
+                                                Text("POSITION • ${SceneTimeline.formatDuration(effect.startMs)}", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
+                                                Text("VOLUME • ${(effect.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.gain, onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(gain = v) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..2f)
+                                                Text("FADE IN • ${(effect.fadeInMs / 100) / 10f}s", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.fadeInMs.coerceIn(0L, minOf(5_000L, effect.durationMs)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(fadeInMs = v.toLong().coerceIn(0L, effect.durationMs)) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..minOf(5_000L, effect.durationMs).coerceAtLeast(1L).toFloat())
+                                                Text("FADE OUT • ${(effect.fadeOutMs / 100) / 10f}s", color = Color(0xFFC4B5FD), fontSize = 10.sp)
+                                                Slider(value = effect.fadeOutMs.coerceIn(0L, minOf(5_000L, effect.durationMs)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(fadeOutMs = v.toLong().coerceIn(0L, effect.durationMs)) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..minOf(5_000L, effect.durationMs).coerceAtLeast(1L).toFloat())
+                                            }
+                                        }
+                                    }
+                                    Text(soundEffectNotice, color = muted, fontSize = 11.sp)
                                     if (backgroundAudioUri != null && voiceoverAudioUri != null) {
                                         Text("Voice-forward mix: music is quieter by default.", color = muted, fontSize = 11.sp)
                                     }
@@ -1628,7 +1951,8 @@ private fun NovaAiApp() {
                                                             voiceoverAudioUri, exportScenes.map { it.durationSeconds.coerceIn(2, 20) },
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
-                                                            musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds)
+                                                            musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds,
+                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
@@ -1850,17 +2174,29 @@ private fun NovaAiApp() {
                                                         Text("Tool: ${step.tool.id} • Permission: ${step.tool.requiredPermissions.joinToString()}", color = muted, fontSize = 10.sp)
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
-                                                        Text("No action runs until you approve. This proposal can only create editable Story Studio scenes.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Text("No action runs until you approve. This proposal prepares editable scenes, a character bible, a Voice Studio script and scene-image prompts locally.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                                         Button(
                                                         onClick = {
                                                             try {
                                                                 val step = proposedPlan.steps.single()
                                                                 val registry = AgentToolRegistry.storyStudio { story, count, plannedHero, plannedDescription ->
+                                                                    val productionPackage = StoryStudioPackageBuilder.build(
+                                                                        story, count, plannedHero, plannedDescription
+                                                                    )
                                                                     prompt = story
                                                                     prefs.edit().putString("last_prompt", story).apply()
-                                                                    applySceneEdit(createLocalPlan(story, count, plannedHero, plannedDescription))
+                                                                    applySceneEdit(productionPackage.scenes.map { draft ->
+                                                                        ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
+                                                                    })
+                                                                    savedCharacter = productionPackage.characterBible
+                                                                    voiceText = productionPackage.voiceover.text
+                                                                    prefs.edit()
+                                                                        .putString("agent_character_bible", productionPackage.characterBible)
+                                                                        .putString("agent_voiceover_script", productionPackage.voiceover.text)
+                                                                        .putString("agent_scene_image_prompts", JSONArray(productionPackage.sceneImagePrompts).toString())
+                                                                        .apply()
                                                                     selected = "Story Studio"
-                                                                    "Created $count editable scenes in Story Studio."
+                                                                    "Created ${productionPackage.scenes.size} editable scenes, a reusable character bible, a ${productionPackage.voiceover.wordCount}-word Voice Studio script and ${productionPackage.sceneImagePrompts.size} scene-image prompts. No images, video or paid services were generated or called."
                                                                 }
                                                                 val approved = AgentTaskEngine.approvePlan(
                                                                     proposedPlan,
@@ -1884,7 +2220,7 @@ private fun NovaAiApp() {
                                                             }
                                                         },
                                                         modifier = Modifier.fillMaxWidth()
-                                                    ) { Text("Approve & create scenes") }
+                                                    ) { Text("Approve & build story package") }
                                                         TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
                                                             Text("Reject proposal", color = Color(0xFFFCA5A5))
                                                         }
@@ -2321,6 +2657,143 @@ private fun NovaAiApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: Long, onMoveClip: (String, Long) -> Unit, onTrimClip: (String, Long, Long) -> Unit) {
+    val totalDuration = durationMs.coerceAtLeast(1L)
+    val moveClip by rememberUpdatedState(onMoveClip)
+    val trimClip by rememberUpdatedState(onTrimClip)
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var playheadMs by rememberSaveable { mutableLongStateOf(0L) }
+    var selectedClipId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedClip = clips.firstOrNull { it.id == selectedClipId }
+    val playheadPositionMs = playheadMs.coerceIn(0L, totalDuration)
+    val scrollState = rememberScrollState()
+    val timelineScope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rulerColor = Color(0xFF94A3B8)
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("TIMELINE ZOOM", color = rulerColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { zoom = (zoom / 1.5f).coerceAtLeast(1f); timelineScope.launch { scrollState.animateScrollTo(0) } }, enabled = zoom > 1f) { Text("−") }
+            Text("${"%.1f".format(zoom)}x", color = Color.White, fontSize = 11.sp)
+            TextButton(onClick = { zoom = (zoom * 1.5f).coerceAtMost(8f) }) { Text("+") }
+            TextButton(onClick = { zoom = 1f; timelineScope.launch { scrollState.animateScrollTo(0) } }) { Text("Fit") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("PLAYHEAD", color = Color(0xFFF87171), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(SceneTimeline.formatDuration(playheadPositionMs), color = Color.White, fontSize = 10.sp)
+        }
+        Slider(
+            value = playheadPositionMs.toFloat(),
+            onValueChange = { playheadMs = it.toLong().coerceIn(0L, totalDuration) },
+            valueRange = 0f..totalDuration.toFloat(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val virtualWidth = maxWidth * zoom
+            val virtualWidthPx = with(density) { virtualWidth.toPx().coerceAtLeast(1f) }
+            Column(Modifier.horizontalScroll(scrollState).width(virtualWidth), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    (0..8).forEach { tick ->
+                        val atMs = totalDuration * tick / 8L
+                        Text(SceneTimeline.formatDuration(atMs), color = rulerColor, fontSize = 9.sp)
+                    }
+                }
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().height(22.dp)
+                        .pointerInput(totalDuration, zoom, virtualWidthPx) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    playheadMs = AudioTimelineScale.positionToTime(point.x, size.width.toFloat(), totalDuration)
+                                }
+                            ) { change, _ ->
+                                change.consume()
+                                playheadMs = AudioTimelineScale.positionToTime(change.position.x, size.width.toFloat(), totalDuration)
+                            }
+                        }
+                ) {
+                    (0..8).forEach { tick ->
+                        Box(Modifier.offset(x = virtualWidth * (tick / 8f)).width(1.dp).height(18.dp).background(Color(0xFF475569)))
+                    }
+                }
+                listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER).forEach { track ->
+                    val trackClips = clips.filter { it.track == track }
+                    if (trackClips.isNotEmpty()) {
+                        Text(if (track == TimelineTrack.MUSIC) "MUSIC" else "VOICE-OVER", color = if (track == TimelineTrack.MUSIC) Color(0xFFFCD34D) else Color(0xFF86EFAC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(38.dp).background(Color(0xFF111827), RoundedCornerShape(8.dp))) {
+                            trackClips.forEachIndexed { index, clip ->
+                                val clipDurationMs = kotlin.math.ceil((clip.sourceEndMs - clip.sourceStartMs).coerceAtLeast(1L).toDouble() / clip.playbackSpeed).toLong().coerceAtLeast(1L)
+                                val startFraction = (clip.startMs.toFloat() / totalDuration).coerceIn(0f, 1f)
+                                val widthFraction = (clipDurationMs.toFloat() / totalDuration).coerceAtMost(1f - startFraction)
+                                if (widthFraction > 0.002f) {
+                                    androidx.compose.foundation.layout.Box(
+                                        Modifier.offset(x = virtualWidth * startFraction).width(virtualWidth * widthFraction).height(27.dp).align(androidx.compose.ui.Alignment.CenterStart)
+                                            .clickable { selectedClipId = clip.id }
+                                            .pointerInput(clip.id, totalDuration, zoom) {
+                                                detectDragGestures { change, dragAmount ->
+                                                    change.consume()
+                                                    val deltaMs = AudioTimelineScale.pixelsToTimelineDelta(dragAmount.x, virtualWidthPx, totalDuration)
+                                                    val proposed = (clip.startMs + deltaMs).coerceIn(0L, totalDuration - 1L)
+                                                    val snapped = AudioTimelineScale.snapTime(proposed, 100L)
+                                                    moveClip(clip.id, snapped.coerceIn(0L, totalDuration - 1L))
+                                                }
+                                            }
+                                            .background(if (selectedClipId == clip.id) Color(0xFF2563EB) else if (track == TimelineTrack.MUSIC) Color(0xFFB7791F) else Color(0xFF237A55), RoundedCornerShape(5.dp)),
+                                        contentAlignment = androidx.compose.ui.Alignment.Center
+                                    ) {
+                                        if (widthFraction > 0.035f) Text("${index + 1}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Box(
+                                            Modifier.align(androidx.compose.ui.Alignment.CenterStart).width(7.dp).fillMaxHeight()
+                                                .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
+                                                    detectDragGestures { change, dragAmount ->
+                                                        change.consume()
+                                                        val sourceDelta = AudioTimelineScale.pixelsToSourceDelta(dragAmount.x, virtualWidthPx, totalDuration, clip.playbackSpeed)
+                                                        val nextStart = (clip.sourceStartMs + sourceDelta).coerceIn(0L, clip.sourceEndMs - 100L)
+                                                        trimClip(clip.id, nextStart, clip.sourceEndMs)
+                                                    }
+                                                }
+                                                .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp))
+                                        )
+                                        Box(
+                                            Modifier.align(androidx.compose.ui.Alignment.CenterEnd).width(7.dp).fillMaxHeight()
+                                                .pointerInput(clip.id, clip.sourceStartMs, clip.sourceEndMs, zoom) {
+                                                    detectDragGestures { change, dragAmount ->
+                                                        change.consume()
+                                                        val sourceDelta = AudioTimelineScale.pixelsToSourceDelta(dragAmount.x, virtualWidthPx, totalDuration, clip.playbackSpeed)
+                                                        val nextEnd = (clip.sourceEndMs + sourceDelta).coerceIn(clip.sourceStartMs + 100L, clip.durationMs)
+                                                        trimClip(clip.id, clip.sourceStartMs, nextEnd)
+                                                    }
+                                                }
+                                                .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                                        )
+                                    }
+                                }
+                            }
+                            val playheadX = virtualWidth * (playheadPositionMs.toFloat() / totalDuration).coerceIn(0f, 1f)
+                            Box(
+                                Modifier.offset(x = playheadX).width(2.dp).fillMaxHeight()
+                                    .background(Color(0xFFF87171))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (selectedClip != null) {
+            val selectedLength = kotlin.math.ceil((selectedClip.sourceEndMs - selectedClip.sourceStartMs).coerceAtLeast(1L).toDouble() / selectedClip.playbackSpeed).toLong()
+            Text(
+                "SELECTED • ${if (selectedClip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} • START ${SceneTimeline.formatDuration(selectedClip.startMs)} • LENGTH ${SceneTimeline.formatDuration(selectedLength)}",
+                color = Color(0xFF93C5FD), fontSize = 9.sp, fontWeight = FontWeight.Bold
+            )
+        } else {
+            Text("Tap a clip to select it. Use the playhead slider to move the timeline marker.", color = rulerColor, fontSize = 9.sp)
+        }
+        Text("Drag clips to move • 100 ms snap • Zoom up to 8x • trim and speed affect clip length.", color = rulerColor, fontSize = 9.sp)
     }
 }
 
