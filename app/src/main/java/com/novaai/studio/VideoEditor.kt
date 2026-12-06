@@ -168,7 +168,7 @@ object VideoEditor {
             MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
         ).build()
         val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
-        val composition = Composition.Builder(sequence).build()
+        val composition = Composition.Builder(listOf(sequence)).build()
         val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
         tempFile.delete()
         try {
