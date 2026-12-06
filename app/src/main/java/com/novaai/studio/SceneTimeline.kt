@@ -21,4 +21,36 @@ internal object SceneTimeline {
             ?.coerceAtMost(requestedDurationMs)
             ?: requestedDurationMs
     }
+
+    /** Duration of the supported visual pause transitions. */
+    fun transitionPauseDurationMs(transition: String): Long = when (transition) {
+        "Black pause 0.4s" -> 400L
+        "Black pause 0.8s" -> 800L
+        else -> 0L
+    }
+
+    /**
+     * Calculates the complete reel duration from resolved scene durations,
+     * optional title cards, and pauses inserted only between scenes.
+     */
+    fun calculateTotalDurationMs(
+        sceneDurationsMs: List<Long>,
+        transitions: List<String>,
+        openingTitleDurationMs: Long = 0L,
+        endingTitleDurationMs: Long = 0L
+    ): Long {
+        require(sceneDurationsMs.isNotEmpty()) { "At least one scene is required." }
+        require(sceneDurationsMs.all { it > 0L }) { "Scene durations must be positive." }
+        require(openingTitleDurationMs >= 0L && endingTitleDurationMs >= 0L) {
+            "Title durations cannot be negative."
+        }
+        var total = Math.addExact(openingTitleDurationMs, endingTitleDurationMs)
+        sceneDurationsMs.forEachIndexed { index, duration ->
+            total = Math.addExact(total, duration)
+            if (index < sceneDurationsMs.lastIndex) {
+                total = Math.addExact(total, transitionPauseDurationMs(transitions.getOrNull(index).orEmpty()))
+            }
+        }
+        return total
+    }
 }

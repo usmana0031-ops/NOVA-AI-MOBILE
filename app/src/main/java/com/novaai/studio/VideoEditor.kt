@@ -224,10 +224,9 @@ object VideoEditor {
 
         val titleFiles = mutableListOf<File>()
         val transitionFiles = mutableListOf<File>()
-        var timelineDurationMs = 0L
+        val sceneTimelineDurationsMs = mutableListOf<Long>()
         fun titleMedia(text: String): EditedMediaItem {
             val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1000L
-            timelineDurationMs += titleDurationMs
             val file = File(context.cacheDir, "nova_title_${System.currentTimeMillis()}_${titleFiles.size}.png")
             val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -294,7 +293,7 @@ object VideoEditor {
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
-            timelineDurationMs += actualSceneDurationMs
+            sceneTimelineDurationsMs += actualSceneDurationMs
             val sceneBuilder = EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true)
             val dialogue = sceneDialogues.getOrNull(index).orEmpty()
             if (burnInSubtitles && dialogue.isNotBlank()) {
@@ -303,13 +302,8 @@ object VideoEditor {
             }
             editedItems += sceneBuilder.build()
             val transition = sceneTransitions.getOrNull(index) ?: "Cut"
-            val pauseMs = when (transition) {
-                "Black pause 0.4s" -> 400L
-                "Black pause 0.8s" -> 800L
-                else -> 0L
-            }
+            val pauseMs = SceneTimeline.transitionPauseDurationMs(transition)
             if (pauseMs > 0L && index < sceneMedia.lastIndex) {
-                timelineDurationMs += pauseMs
                 val file = File(context.cacheDir, "nova_transition_${System.currentTimeMillis()}_${index}.png")
                 val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
@@ -326,6 +320,13 @@ object VideoEditor {
             }
         }
         if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
+        val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1000L
+        val timelineDurationMs = SceneTimeline.calculateTotalDurationMs(
+            sceneDurationsMs = sceneTimelineDurationsMs,
+            transitions = sceneTransitions,
+            openingTitleDurationMs = if (openingTitle.isNotBlank()) titleDurationMs else 0L,
+            endingTitleDurationMs = if (endingTitle.isNotBlank()) titleDurationMs else 0L
+        )
         require(timelineDurationMs > 0L) { "The scene reel has no usable timeline duration." }
         val audioClip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(0L)

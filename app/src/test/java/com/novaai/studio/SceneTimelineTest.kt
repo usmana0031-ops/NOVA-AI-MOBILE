@@ -30,4 +30,54 @@ class SceneTimelineTest {
     fun rejectsNonPositiveRequestedDuration() {
         SceneTimeline.resolveSceneDurationMs(false, 0L, 1_000L)
     }
+
+    @Test
+    fun totalDurationIncludesAllSceneDurations() {
+        assertEquals(8_000L, SceneTimeline.calculateTotalDurationMs(listOf(3_000L, 5_000L), emptyList()))
+    }
+
+    @Test
+    fun totalDurationIncludesOpeningAndEndingTitles() {
+        assertEquals(
+            14_000L,
+            SceneTimeline.calculateTotalDurationMs(
+                sceneDurationsMs = listOf(4_000L, 4_000L),
+                transitions = emptyList(),
+                openingTitleDurationMs = 3_000L,
+                endingTitleDurationMs = 3_000L
+            )
+        )
+    }
+
+    @Test
+    fun totalDurationAddsBlackPausesOnlyBetweenScenes() {
+        assertEquals(
+            9_200L,
+            SceneTimeline.calculateTotalDurationMs(
+                sceneDurationsMs = listOf(3_000L, 3_000L, 2_000L),
+                transitions = listOf("Black pause 0.4s", "Black pause 0.8s", "Black pause 0.8s")
+            )
+        )
+    }
+
+    @Test
+    fun unknownTransitionsDoNotAddTime() {
+        assertEquals(
+            6_000L,
+            SceneTimeline.calculateTotalDurationMs(
+                sceneDurationsMs = listOf(3_000L, 3_000L),
+                transitions = listOf("Cross dissolve")
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsEmptySceneTimeline() {
+        SceneTimeline.calculateTotalDurationMs(emptyList(), emptyList())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonPositiveSceneDuration() {
+        SceneTimeline.calculateTotalDurationMs(listOf(1_000L, 0L), emptyList())
+    }
 }
