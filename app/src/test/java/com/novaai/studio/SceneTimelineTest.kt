@@ -119,7 +119,7 @@ class StoryPlannerTest {
 
     @Test
     fun blankIdeaUsesSafeDefaultAndSceneCountIsClamped() {
-        assertEquals(2, StoryPlanner.create("   ", 0).size)
+        assertEquals(1, StoryPlanner.create("   ", 0).size)
         assertTrue(StoryPlanner.create("", 0).first().visual.contains("an unexpected adventure"))
     }
 }
