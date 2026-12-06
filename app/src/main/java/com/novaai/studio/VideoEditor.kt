@@ -261,7 +261,7 @@ object VideoEditor {
     }
 
     @OptIn(UnstableApi::class)
-    suspend fun exportSceneReel(
+    internal suspend fun exportSceneReel(
         context: Context,
         sceneMedia: List<Uri>,
         output: Uri,
