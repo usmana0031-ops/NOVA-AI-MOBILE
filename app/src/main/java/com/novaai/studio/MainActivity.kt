@@ -721,7 +721,7 @@ private fun NovaAiApp() {
                     }
                 }
                 override fun onError(id: String?) {
-                    if (id in utteranceIds) {
+                    if (id != null && id in utteranceIds) {
                         segmentFiles.forEach { it.delete() }
                         voiceStatus = "A character voice segment could not be rendered. Check the installed voice languages."
                     }
