@@ -2658,9 +2658,21 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                         Text(SceneTimeline.formatDuration(atMs), color = rulerColor, fontSize = 9.sp)
                     }
                 }
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(10.dp)) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().height(22.dp)
+                        .pointerInput(totalDuration, zoom, virtualWidthPx) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    playheadMs = ((point.x / size.width.coerceAtLeast(1)) * totalDuration).toLong().coerceIn(0L, totalDuration)
+                                }
+                            ) { change, _ ->
+                                change.consume()
+                                playheadMs = ((change.position.x / size.width.coerceAtLeast(1)) * totalDuration).toLong().coerceIn(0L, totalDuration)
+                            }
+                        }
+                ) {
                     (0..8).forEach { tick ->
-                        Box(Modifier.offset(x = virtualWidth * (tick / 8f)).width(1.dp).height(8.dp).background(Color(0xFF475569)))
+                        Box(Modifier.offset(x = virtualWidth * (tick / 8f)).width(1.dp).height(18.dp).background(Color(0xFF475569)))
                     }
                 }
                 listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER).forEach { track ->
