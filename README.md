@@ -21,7 +21,7 @@ This repository is an actively developed Android application. A successful GitHu
 - Device-local Android text-to-speech and voice-over planning/export.
 - Scene media assignment, ordering, duplication, durations and transition pauses.
 - Scene-reel MP4 composition with title cards, dialogue subtitles, music and voice-over gain controls.
-- Video trim/export with 90-degree rotation options and adjustable symmetric center crop.
+- Video trim/export with 90-degree rotation options and independent four-edge freeform crop with a minimum retained-frame safety bound.
 - Trim range validation against the source video's duration.
 - Versioned ZIP workspace backup/restore, including referenced media, with archive size/path protections and cleanup after failed restores.
 - Encrypted provider API-key storage using Android Keystore and AES-GCM.
@@ -31,7 +31,7 @@ This repository is an actively developed Android application. A successful GitHu
 
 - AI image and AI video generation providers are not yet integrated. The app must not represent text prompts or imported media as generated footage.
 - A professional multi-track drag-and-drop timeline, split/razor editing, keyframes, speed controls and advanced transitions remain future work.
-- Video crop is currently a symmetric center crop; freeform crop and aspect-ratio presets are not yet implemented.
+- Video crop supports independent left, right, top and bottom insets; aspect-ratio presets and a live crop preview are not yet implemented.
 - Runtime playback/export behavior still needs testing on the target Motorola device and with varied media/provider implementations.
 - A signed release APK requires a release keystore supplied and authorized by the app owner. Never commit signing credentials or API keys.
 
