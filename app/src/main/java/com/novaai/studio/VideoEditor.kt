@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaMetadataRetriever
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -136,7 +137,17 @@ object VideoEditor {
             val mediaItem = if (mime.startsWith("image/")) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(duration * 1000L).build()
             } else {
-                MediaItem.Builder().setUri(uri).build()
+                val retriever = MediaMetadataRetriever()
+                val sourceDurationMs = try {
+                    retriever.setDataSource(context, uri)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } catch (_: Exception) { null } finally { retriever.release() }
+                val clipEndMs = sourceDurationMs?.takeIf { it > 0L }?.let { minOf(it, duration * 1000L) } ?: duration * 1000L
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(0L)
+                    .setEndPositionMs(clipEndMs)
+                    .build()
+                MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
             editedItems += EditedMediaItem.Builder(mediaItem).setFrameRate(30).setRemoveAudio(true).build()
             val transition = sceneTransitions.getOrNull(index) ?: "Cut"
