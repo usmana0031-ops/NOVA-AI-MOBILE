@@ -53,18 +53,55 @@ class MainActivity : ComponentActivity() {
 
 private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut")
 private data class SavedProject(val id: Long, val name: String, val prompt: String, val scenes: List<ScenePlan>, val aiText: String)
+private data class BundleCheck(val files: Int, val errors: List<String>, val warnings: List<String>)
+
 private fun extractAssistantFiles(response: String): Map<String, String> {
     val marker = Regex("(?s)<<<FILE:\\s*(.*?)>>>\\s*\\n(.*?)<<<END_FILE>>>")
     val files = linkedMapOf<String, String>()
     marker.findAll(response).forEach { match ->
         val rawPath = match.groupValues[1].trim().replace('\\', '/')
-        val safePath = rawPath.split('/').filter { it.isNotBlank() && it != "." && it != ".." }.joinToString("/")
-        if (safePath.isNotBlank() && !safePath.startsWith("/") && safePath.length <= 180) {
-            files[safePath] = match.groupValues[2].trimEnd() + "\n"
-        }
+        val segments = rawPath.split('/')
+        val safe = rawPath.isNotBlank() && !rawPath.startsWith("/") &&
+            !rawPath.matches(Regex("^[A-Za-z]:.*")) && segments.none { it == ".." || it.isBlank() } &&
+            rawPath.length <= 180
+        require(safe) { "Unsafe project path rejected: $rawPath" }
+        require(!files.containsKey(rawPath)) { "Duplicate project path: $rawPath" }
+        files[rawPath] = match.groupValues[2].trimEnd() + "\n"
     }
     if (files.isEmpty() && response.isNotBlank()) files["README_NOVA_OUTPUT.txt"] = response
     return files
+}
+
+private fun checkAssistantBundle(response: String): BundleCheck {
+    val marker = Regex("(?s)<<<FILE:\\s*(.*?)>>>\\s*\\n(.*?)<<<END_FILE>>>")
+    val matches = marker.findAll(response).toList()
+    val errors = mutableListOf<String>()
+    val warnings = mutableListOf<String>()
+    val paths = mutableSetOf<String>()
+    var totalBytes = 0L
+    matches.forEachIndexed { index, match ->
+        val path = match.groupValues[1].trim().replace('\\', '/')
+        val content = match.groupValues[2]
+        val segments = path.split('/')
+        if (path.isBlank() || path.startsWith("/") || path.matches(Regex("^[A-Za-z]:.*")) ||
+            segments.any { it.isBlank() || it == ".." } || path.length > 180) {
+            errors += "File ${index + 1}: unsafe or invalid relative path."
+        }
+        if (!paths.add(path)) errors += "Duplicate path: $path"
+        if (content.isBlank()) warnings += "Empty file: $path"
+        totalBytes += content.toByteArray(Charsets.UTF_8).size
+        if (Regex("(?m)\\b(TODO|FIXME|IMPLEMENT ME)\\b").containsMatchIn(content)) {
+            warnings += "Placeholder marker found in $path."
+        }
+    }
+    if (matches.size > 50) errors += "Project has more than 50 files; split it into smaller bundles."
+    if (totalBytes > 2_000_000L) errors += "Project source exceeds the 2 MB export safety limit."
+    if (matches.isEmpty() && response.isNotBlank()) warnings += "No file markers found; export will contain one README text file."
+    if (matches.isEmpty() && response.isBlank()) errors += "There is no assistant response to export."
+    if (matches.isNotEmpty() && !paths.any { it.substringAfterLast('/').equals("README.md", true) }) {
+        warnings += "README.md is missing; ask NOVA to include setup and build instructions."
+    }
+    return BundleCheck(matches.size.coerceAtLeast(if (response.isNotBlank() && matches.isEmpty()) 1 else 0), errors.distinct(), warnings.distinct())
 }
 
 data class AssistantMessage(val role: String, val content: String)
@@ -729,6 +766,12 @@ private fun NovaAiApp() {
                                         SelectionContainer { Text(assistantResult, color = Color.White, fontSize = 13.sp) }
                                         OutlinedButton(onClick = { assistantExportLauncher.launch("NOVA_Assistant_Output.txt") }, modifier = Modifier.fillMaxWidth()) { Text("Save response / code as TXT") }
                                         OutlinedButton(onClick = { assistantZipExportLauncher.launch("NOVA_Project_Bundle.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Export project files as ZIP") }
+                                        val bundleCheck = checkAssistantBundle(assistantResult)
+                                        Text("PRE-EXPORT CHECK • ${bundleCheck.files} file(s)", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        if (bundleCheck.errors.isEmpty()) Text("No path, duplicate-file or size-limit errors detected.", color = Color(0xFF86EFAC), fontSize = 11.sp)
+                                        bundleCheck.errors.forEach { Text("ERROR: $it", color = Color(0xFFFCA5A5), fontSize = 11.sp) }
+                                        bundleCheck.warnings.forEach { Text("CHECK: $it", color = Color(0xFFFFD166), fontSize = 11.sp) }
+                                        Text("These are static packaging checks only; they do not compile or execute the generated project.", color = muted, fontSize = 11.sp)
                                         Text("Multi-file projects use <<<FILE: relative/path>>> ... <<<END_FILE>>> markers. Unmarked replies export as a README text file.", color = muted, fontSize = 11.sp)
                                     }
                                     Text("Safety: cloud requests use your configured provider and may cost money. The existing owner approval switch must be ON. NOVA will not silently install software, spend money or run external actions.", color = Color(0xFFFFD166), fontSize = 11.sp)
