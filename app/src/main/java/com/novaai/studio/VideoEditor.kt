@@ -302,10 +302,10 @@ object VideoEditor {
         val effectiveSceneEnds = timelineVideoClips?.map { it.sourceEndMs } ?: sceneClipEndMs
         val effectiveMusicGain = editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.singleOrNull()?.gain ?: musicVolume
         val effectiveVoiceGain = editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.singleOrNull()?.gain ?: voiceoverVolume
-        require(editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.size ?: 0 <= 1) {
+        require((editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.size ?: 0) <= 1) {
             "The current scene-reel exporter supports one music layer."
         }
-        require(editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.size ?: 0 <= 1) {
+        require((editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.size ?: 0) <= 1) {
             "The current scene-reel exporter supports one voice-over layer."
         }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
