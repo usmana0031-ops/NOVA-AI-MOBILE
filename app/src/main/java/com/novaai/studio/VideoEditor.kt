@@ -17,6 +17,7 @@ import java.io.File
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Effects
@@ -60,7 +61,7 @@ private class GainAudioProcessor(
         val outputBuffer = replaceOutputBuffer(source.remaining()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         while (source.remaining() >= frameBytes) {
             val timeMs = processedFrames * 1000L / inputAudioFormat.sampleRate
-            val frameGain = gain.coerceIn(0f, 1f) * envelope.gainAt(timeMs)
+            val frameGain = gain.coerceIn(0f, 2f) * envelope.gainAt(timeMs)
             repeat(channels) {
                 when (encoding) {
                     C.ENCODING_PCM_16BIT -> {
@@ -300,14 +301,6 @@ object VideoEditor {
         }
         val effectiveSceneStarts = timelineVideoClips?.map { it.sourceStartMs } ?: sceneClipStartMs
         val effectiveSceneEnds = timelineVideoClips?.map { it.sourceEndMs } ?: sceneClipEndMs
-        val effectiveMusicGain = editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.singleOrNull()?.gain ?: musicVolume
-        val effectiveVoiceGain = editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.singleOrNull()?.gain ?: voiceoverVolume
-        require((editorTimeline?.clipsOn(TimelineTrack.MUSIC)?.size ?: 0) <= 1) {
-            "The current scene-reel exporter supports one music layer."
-        }
-        require((editorTimeline?.clipsOn(TimelineTrack.VOICEOVER)?.size ?: 0) <= 1) {
-            "The current scene-reel exporter supports one voice-over layer."
-        }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
 
         // Preflight selected sources before creating temporary assets or starting Transformer.
@@ -444,21 +437,73 @@ object VideoEditor {
         val sequences = mutableListOf(
             EditedMediaItemSequence.Builder(editedItems).build()
         )
-        if (backgroundAudio != null) {
+
+        // Give every timeline audio clip its own sequence. Separate sequences may
+        // overlap, while addGap keeps each clip at its exact timeline position.
+        val audioMixPlan = editorTimeline?.let { AudioMixPlan.fromTimeline(it, timelineDurationMs) }
+        audioMixPlan?.clips?.forEachIndexed { index, clip ->
+            val sourceUri = Uri.parse(clip.sourceUri)
+            verifyReadableSource(sourceUri, "Audio clip ${index + 1}", listOf("audio/"))
+            val sourceDurationMs = MediaMetadataRetriever().run {
+                try {
+                    setDataSource(context, sourceUri)
+                    extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } finally {
+                    release()
+                }
+            } ?: throw IllegalArgumentException("Could not read the duration of audio clip ${index + 1}.")
+            require(clip.sourceEndMs <= sourceDurationMs) {
+                "Audio clip ${index + 1} ends beyond its source file duration."
+            }
+
+            val sourceRange = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(clip.sourceStartMs)
+                .setEndPositionMs(clip.sourceEndMs)
+                .build()
+            val speedProvider = object : SpeedProvider {
+                override fun getSpeed(presentationTimeUs: Long): Float = clip.playbackSpeed
+                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+            }
+            @Suppress("DEPRECATION")
+            val speedAudioProcessor = Effects.createExperimentalSpeedChangingEffect(speedProvider).first
+            val fadeDurations = when (clip.track) {
+                TimelineTrack.MUSIC -> musicFadeInSeconds.coerceIn(0f, 8f) to musicFadeOutSeconds.coerceIn(0f, 8f)
+                TimelineTrack.VOICEOVER -> voiceFadeInSeconds.coerceIn(0f, 5f) to voiceFadeOutSeconds.coerceIn(0f, 5f)
+                TimelineTrack.SOUND_EFFECT -> 0f to 0f
+                TimelineTrack.VIDEO -> error("Video clips cannot be exported as audio.")
+            }
+            val envelope = AudioFadeEnvelope.fromSeconds(clip.durationMs, fadeDurations.first, fadeDurations.second)
+            val audioItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(sourceRange).build()
+            ).setRemoveVideo(true)
+                .setEffects(Effects(listOf(speedAudioProcessor, GainAudioProcessor(clip.gain, envelope)), emptyList()))
+                .build()
+
+            val audioSequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
+            if (clip.timelineStartMs > 0L) audioSequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
+            audioSequence.addItem(audioItem)
+            val remainingMs = timelineDurationMs - clip.timelineEndMs
+            if (remainingMs > 0L) audioSequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            sequences += audioSequence.build()
+        }
+
+        // Backwards-compatible single-file fallback for projects without clips
+        // on the corresponding audio timeline track.
+        val hasTimelineMusic = audioMixPlan?.clipsOn(TimelineTrack.MUSIC)?.isNotEmpty() == true
+        val hasTimelineVoiceover = audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER)?.isNotEmpty() == true
+        if (!hasTimelineMusic && backgroundAudio != null) {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(effectiveMusicGain.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)))), emptyList()))
                 .build()
-            sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
-                .setIsLooping(true)
-                .build()
+            sequences += EditedMediaItemSequence.Builder(listOf(audioItem)).setIsLooping(true).build()
         }
-        if (voiceoverAudio != null) {
+        if (!hasTimelineVoiceover && voiceoverAudio != null) {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(effectiveVoiceGain.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
