@@ -29,6 +29,8 @@ import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -225,9 +227,14 @@ object VideoEditor {
             val lineHeight = 82f
             val startY = 360f - (visible.size - 1) * lineHeight / 2f
             visible.forEachIndexed { index, value -> canvas.drawText(value, 640f, startY + index * lineHeight, paint) }
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            bitmap.recycle()
             titleFiles += file
+            try {
+                file.outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not create the title card image." }
+                }
+            } finally {
+                bitmap.recycle()
+            }
             val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(titleDurationSeconds.coerceIn(2, 8) * 1000L).build()
             return EditedMediaItem.Builder(item).setFrameRate(30).setRemoveAudio(true).build()
         }
@@ -268,9 +275,14 @@ object VideoEditor {
                 val file = File(context.cacheDir, "nova_transition_${System.currentTimeMillis()}_${index}.png")
                 val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
-                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                bitmap.recycle()
                 transitionFiles += file
+                try {
+                    file.outputStream().use {
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not create the transition image." }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
                 val transitionItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(pauseMs).build()
                 editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(30).setRemoveAudio(true).build()
             }
@@ -294,7 +306,9 @@ object VideoEditor {
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
         val composition = Composition.Builder(sequences).build()
-        val tempFile = File(context.cacheDir, "nova_scene_reel_${System.currentTimeMillis()}.mp4")
+        val tempFile = File.createTempFile("nova_scene_reel_", ".mp4", context.cacheDir)
+        // Media3 expects to create/write the destination itself.
+        tempFile.delete()
         try {
             suspendCancellableCoroutine<Unit> { continuation ->
                 val transformer = Transformer.Builder(context)
@@ -310,9 +324,15 @@ object VideoEditor {
                 try { transformer.start(composition, tempFile.absolutePath) }
                 catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
             }
+            currentCoroutineContext().ensureActive()
+            check(tempFile.isFile && tempFile.length() > 0L) {
+                "Video export finished without producing an MP4 file."
+            }
             withContext(Dispatchers.IO) {
+                currentCoroutineContext().ensureActive()
                 context.contentResolver.openOutputStream(output, "w")?.use { destination ->
                     tempFile.inputStream().use { source -> source.copyTo(destination) }
+                    destination.flush()
                 } ?: throw IllegalStateException("Could not open the selected MP4 destination.")
             }
         } finally {
