@@ -85,8 +85,14 @@ private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
         val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val duration = p.optLong("durationMs")
         val track = runCatching { TimelineTrack.valueOf(p.optString("track")) }.getOrNull()
-        if (duration <= 0L || track !in listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER)) null else
-            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), p.optLong("sourceStartMs").coerceIn(0L, duration - 1L), p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), p.optLong("sourceEndMs", duration).coerceIn(p.optLong("sourceStartMs").coerceIn(0L, duration - 1L) + 1L, duration), p.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.25f, 4f), p.optLong("fadeInMs").coerceIn(0L, 60_000L), p.optLong("fadeOutMs").coerceIn(0L, 60_000L))
+        if (duration <= 0L || track !in listOf(TimelineTrack.MUSIC, TimelineTrack.VOICEOVER)) null else {
+            val sourceStart = p.optLong("sourceStartMs").coerceIn(0L, duration - 1L)
+            val sourceEnd = p.optLong("sourceEndMs", duration).coerceIn(sourceStart + 1L, duration)
+            val speed = p.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.25f, 4f)
+            val playableMs = AudioLayerFadeSettings.timelineDurationMs(sourceStart, sourceEnd, speed)
+            val fades = AudioLayerFadeSettings.fromRaw(p.optLong("fadeInMs"), p.optLong("fadeOutMs"), playableMs)
+            AudioLayerClip(p.optString("id").ifBlank { "audio_$i" }, track!!, uri, duration, p.optLong("startMs").coerceAtLeast(0L), sourceStart, p.optDouble("gain", 1.0).toFloat().coerceIn(0f, 2f), sourceEnd, speed, fades.fadeInMs, fades.fadeOutMs)
+        }
     }.take(MultiTrackTimeline.MAX_CLIPS)
 }.getOrDefault(emptyList())
 
@@ -158,7 +164,9 @@ private fun buildProjectExportTimeline(
         val start = clip.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
         val sourceEnd = minOf(clip.sourceEndMs, sourceStart + ((fullDuration - start).coerceAtLeast(0L) * clip.playbackSpeed).toLong())
         if (fullDuration <= start || sourceEnd <= sourceStart) timeline else
-            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = clip.fadeInMs, fadeOutMs = clip.fadeOutMs))
+            val playableMs = AudioLayerFadeSettings.timelineDurationMs(sourceStart, sourceEnd, clip.playbackSpeed)
+            val fades = AudioLayerFadeSettings.fromRaw(clip.fadeInMs, clip.fadeOutMs, minOf(playableMs, fullDuration - start))
+            timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = fades.fadeInMs, fadeOutMs = fades.fadeOutMs))
     }
     return soundEffects.fold(withAudioLayers) { timeline, effect ->
         val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
@@ -1810,10 +1818,12 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 Slider(value = clip.playbackSpeed, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(playbackSpeed = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0.25f..4f)
                                                 Text("GAIN • ${(clip.gain * 100).toInt()}%", color = Color(0xFFC4B5FD), fontSize = 10.sp)
                                                 Slider(value = clip.gain, onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(gain = v) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..2f)
-                                                Text("FADE IN • ${(clip.fadeInMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
-                                                Slider(value = clip.fadeInMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeInMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..5_000f)
-                                                Text("FADE OUT • ${(clip.fadeOutMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
-                                                Slider(value = clip.fadeOutMs.coerceIn(0L, 5_000L).toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeOutMs = v.toLong()) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..5_000f)
+                                                val fadeLimitMs = minOf(5_000L, AudioLayerFadeSettings.timelineDurationMs(clip.sourceStartMs, clip.sourceEndMs, clip.playbackSpeed))
+                                                val safeFades = AudioLayerFadeSettings.fromRaw(clip.fadeInMs, clip.fadeOutMs, fadeLimitMs)
+                                                Text("FADE IN • ${(safeFades.fadeInMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = safeFades.fadeInMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeInMs = v.toLong().coerceIn(0L, fadeLimitMs)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..fadeLimitMs.coerceAtLeast(1L).toFloat())
+                                                Text("FADE OUT • ${(safeFades.fadeOutMs / 100) / 10f}s", color = Color(0xFF67E8F9), fontSize = 10.sp)
+                                                Slider(value = safeFades.fadeOutMs.toFloat(), onValueChange = { v -> audioLayers = audioLayers.map { if (it.id == clip.id) it.copy(fadeOutMs = v.toLong().coerceIn(0L, fadeLimitMs)) else it }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }, valueRange = 0f..fadeLimitMs.coerceAtLeast(1L).toFloat())
                                                 OutlinedButton(onClick = {
                                                     val splitSource = clip.sourceStartMs + (clip.sourceEndMs - clip.sourceStartMs) / 2L
                                                     val splitOffset = splitSource - clip.sourceStartMs
