@@ -485,8 +485,8 @@ private fun NovaAiApp() {
                 require(importedProjects.isNotEmpty() || importedCharacters.isNotEmpty()) { "The backup contains no projects or characters." }
                 Pair(importedProjects, importedCharacters)
             }.onSuccess { (importedProjects, importedCharacters) ->
-                val mergedProjects = (importedProjects + projects).distinctBy { it.id }.take(200)
-                val mergedCharacters = (importedCharacters + characters).distinctBy { it.id }.take(200)
+                val mergedProjects = WorkspaceBackupMerge.mergeById(importedProjects, projects, SavedProject::id)
+                val mergedCharacters = WorkspaceBackupMerge.mergeById(importedCharacters, characters, CharacterProfile::id)
                 val saved = prefs.edit()
                     .putString("projects_json", writeProjects(mergedProjects))
                     .putString("characters_json", writeCharacters(mergedCharacters))
