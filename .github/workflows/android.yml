@@ -1,4 +1,5 @@
 name: Android Build
+# Re-run CI against the latest Story Planner regression tests.
 
 on:
   push:
