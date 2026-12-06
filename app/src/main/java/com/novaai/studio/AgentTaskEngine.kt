@@ -86,7 +86,7 @@ internal object AgentTaskEngine {
 
     /** Authorizes exactly one next step; the caller must then invoke its registered tool. */
     fun authorizeNextStep(plan: AgentTaskPlan): AgentPolicyResult {
-        if (plan.status !in setOf(AgentPlanStatus.APPROVED, AgentPlanStatus.RUNNING, AgentPlanStatus.PAUSED)) return AgentPolicyResult.Blocked("Task plan is not approved for execution.")
+        if (plan.status !in setOf(AgentPlanStatus.APPROVED, AgentPlanStatus.RUNNING)) return AgentPolicyResult.Blocked("Task plan is not approved or is paused/cancelled.")
         if (plan.steps.any { it.status == AgentStepStatus.RUNNING }) return AgentPolicyResult.Blocked("A task step is already running.")
         val next = plan.steps.firstOrNull { it.status == AgentStepStatus.WAITING || it.status == AgentStepStatus.READY }
             ?: return AgentPolicyResult.Blocked("No pending task steps remain.")
@@ -142,6 +142,21 @@ internal object AgentTaskEngine {
             steps = plan.steps.map { if (it.status == AgentStepStatus.WAITING || it.status == AgentStepStatus.READY) it.copy(status = AgentStepStatus.SKIPPED) else it },
             audit = plan.audit + AgentAuditEntry(null, "PLAN_CANCELLED", reason.take(500))
         )
+    }
+
+    /** Owner can revoke permissions at any time; subsequent steps must re-pass policy. */
+    fun updateGrantedPermissions(plan: AgentTaskPlan, grantedPermissions: Set<AgentPermission>): AgentPolicyResult {
+        if (plan.status == AgentPlanStatus.COMPLETED || plan.status == AgentPlanStatus.CANCELLED) {
+            return AgentPolicyResult.Blocked("Permissions cannot be changed on a finished task.")
+        }
+        return AgentPolicyResult.Allowed(plan.copy(
+            grantedPermissions = grantedPermissions,
+            individuallyApprovedSteps = plan.individuallyApprovedSteps.filterTo(mutableSetOf()) { stepId ->
+                val step = plan.steps.firstOrNull { it.id == stepId }
+                step != null && step.tool.requiredPermissions.all { it in grantedPermissions }
+            },
+            audit = plan.audit + AgentAuditEntry(null, "PERMISSIONS_UPDATED", "Owner updated task permissions.")
+        ))
     }
 
     fun pause(plan: AgentTaskPlan): AgentPolicyResult {
