@@ -261,7 +261,9 @@ object VideoEditor {
         subtitleBottomPaddingPx: Int = 18,
         musicVolume: Float = 0.22f,
         voiceoverVolume: Float = 1f,
-        exportFrameRate: Int = 30
+        exportFrameRate: Int = 30,
+        sceneClipStartMs: List<Long> = emptyList(),
+        sceneClipEndMs: List<Long?> = emptyList()
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
@@ -339,17 +341,22 @@ object VideoEditor {
                     retriever.release()
                 }
             }
-            val actualSceneDurationMs = SceneTimeline.resolveSceneDurationMs(
-                isImage = isImage,
-                requestedDurationMs = requestedDurationMs,
-                sourceDurationMs = sourceDurationMs
-            )
+            val clipStartMs = if (isImage) 0L else sceneClipStartMs.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
+            val requestedClipEndMs = Math.addExact(clipStartMs, requestedDurationMs)
+            val configuredClipEndMs = if (isImage) requestedClipEndMs
+                else sceneClipEndMs.getOrNull(index) ?: requestedClipEndMs
+            val absoluteClipEndMs = if (isImage) requestedClipEndMs
+                else minOf(configuredClipEndMs, requestedClipEndMs, sourceDurationMs ?: configuredClipEndMs)
+            require(absoluteClipEndMs > clipStartMs) {
+                "Scene ${index + 1} has an empty or out-of-range video clip segment."
+            }
+            val actualSceneDurationMs = if (isImage) requestedDurationMs else absoluteClipEndMs - clipStartMs
             val mediaItem = if (isImage) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
             } else {
                 val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(0L)
-                    .setEndPositionMs(actualSceneDurationMs)
+                    .setStartPositionMs(clipStartMs)
+                    .setEndPositionMs(absoluteClipEndMs)
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
