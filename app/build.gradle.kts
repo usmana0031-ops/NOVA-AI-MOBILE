@@ -16,6 +16,30 @@ android {
         versionName = "0.2.0"
     }
 
+
+    signingConfigs {
+        create("release") {
+            val storeFilePath = System.getenv("NOVA_RELEASE_STORE_FILE")
+            val storePasswordValue = System.getenv("NOVA_RELEASE_STORE_PASSWORD")
+            val keyAliasValue = System.getenv("NOVA_RELEASE_KEY_ALIAS")
+            val keyPasswordValue = System.getenv("NOVA_RELEASE_KEY_PASSWORD")
+            if (!storeFilePath.isNullOrBlank() && !storePasswordValue.isNullOrBlank() &&
+                !keyAliasValue.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()) {
+                storeFile = file(storeFilePath)
+                storePassword = storePasswordValue
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
