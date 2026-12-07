@@ -886,12 +886,15 @@ private fun NovaAiApp() {
             runwayStatus = "Downloading the provider-confirmed MP4…"
             scope.launch {
                 try {
-                    val bytes = RunwayVideoGenerationProvider(RunwayCredentialStore.read(context).orEmpty()).download(resultUrl)
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(outputUri)?.use { it.write(bytes) }
+                        val destination = context.contentResolver.openOutputStream(outputUri)
                             ?: throw IllegalStateException("Could not open the selected MP4 destination.")
+                        destination.use {
+                            RunwayVideoGenerationProvider(RunwayCredentialStore.read(context).orEmpty())
+                                .downloadTo(resultUrl, it)
+                        }
                     }
-                    runwayStatus = "Generated MP4 saved to your selected folder."
+                    runwayStatus = "Generated MP4 streamed and saved to your selected folder."
                 } catch (error: Exception) {
                     runwayStatus = error.message ?: "Could not download the generated video."
                 } finally {
