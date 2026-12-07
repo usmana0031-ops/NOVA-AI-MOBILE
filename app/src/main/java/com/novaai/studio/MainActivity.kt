@@ -2035,6 +2035,38 @@ private fun NovaAiApp() {
                                     )
                                     Text("This trim tool uses Media3 clipping and export to create a new MP4 for the selected start/end range, retaining supported audio and video. Export may take longer because media can be re-encoded.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
+                                    Text("VIDEO OVERLAY TRACKS • PICTURE-IN-PICTURE", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Add videos on two independent overlay tracks. They appear as smaller picture-in-picture windows over the main scene during export.", color = muted, fontSize = 12.sp)
+                                    OutlinedButton(onClick = { videoOverlayPicker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("＋ Add video overlay clips")
+                                    }
+                                    Text(videoOverlayNotice, color = muted, fontSize = 11.sp)
+                                    videoOverlays.forEach { clip ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF26364B))) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("${if (clip.track == TimelineTrack.VIDEO_OVERLAY_1) "OVERLAY 1 • TOP RIGHT" else "OVERLAY 2 • BOTTOM RIGHT"} • ${SceneTimeline.formatDuration(clip.sourceEndMs - clip.sourceStartMs)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text("Timeline start • ${SceneTimeline.formatDuration(clip.startMs)}", color = cyan, fontSize = 10.sp)
+                                                Slider(value = clip.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(),
+                                                    onValueChange = { value ->
+                                                        videoOverlays = videoOverlays.map { if (it.id == clip.id) it.copy(startMs = value.toLong().coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))) else it }
+                                                        prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+                                                    },
+                                                    valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    TextButton(onClick = {
+                                                        val nextTrack = if (clip.track == TimelineTrack.VIDEO_OVERLAY_1) TimelineTrack.VIDEO_OVERLAY_2 else TimelineTrack.VIDEO_OVERLAY_1
+                                                        videoOverlays = videoOverlays.map { if (it.id == clip.id) it.copy(track = nextTrack) else it }
+                                                        prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+                                                    }, modifier = Modifier.weight(1f)) { Text("Switch overlay position") }
+                                                    TextButton(onClick = {
+                                                        videoOverlays = videoOverlays.filterNot { it.id == clip.id }
+                                                        prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+                                                        videoOverlayNotice = "Overlay clip removed."
+                                                    }, modifier = Modifier.weight(1f)) { Text("Remove") }
+                                                }
+                                            }
+                                        }
+                                    }
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Create a single MP4 with optional title cards, ordered scenes, background music, voice-over and embedded subtitles. Original scene clip audio is muted.", color = muted, fontSize = 12.sp)
                                     Text("OUTPUT FRAME RATE • $exportFrameRate FPS", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
