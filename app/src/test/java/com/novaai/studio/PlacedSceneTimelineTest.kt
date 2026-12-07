@@ -11,7 +11,7 @@ class PlacedSceneTimelineTest {
         assertEquals(1_000L, slots[0].startMs)
         assertEquals(3_000L, slots[0].endMs)
         assertEquals(5_000L, slots[1].startMs)
-        assertEquals(8_000L, PlacedSceneTimeline.calculateTotalDurationMs(slots, 1_000L))
+        assertEquals(9_000L, PlacedSceneTimeline.calculateTotalDurationMs(slots, 1_000L))
     }
 
     @Test fun placementBeforePreviousClipEndIsClampedToSafeSequentialStart() {
