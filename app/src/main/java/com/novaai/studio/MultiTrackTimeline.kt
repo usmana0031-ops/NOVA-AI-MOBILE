@@ -19,7 +19,9 @@ internal data class TimelineClip(
     val playbackSpeed: Float = 1f,
     val gain: Float = 1f,
     val fadeInMs: Long = 0L,
-    val fadeOutMs: Long = 0L
+    val fadeOutMs: Long = 0L,
+    val overlayScale: Float = 0.34f,
+    val overlayAnchorX: Float = 0.90f
 ) {
     init {
         require(id.isNotBlank()) { "Clip id is required." }
@@ -29,6 +31,8 @@ internal data class TimelineClip(
         require(playbackSpeed.isFinite() && playbackSpeed in 0.25f..4f) { "Clip speed must be between 0.25x and 4x." }
         require(gain.isFinite() && gain in 0f..2f) { "Clip gain must be between 0 and 200 percent." }
         require(fadeInMs >= 0L && fadeOutMs >= 0L) { "Clip fade durations cannot be negative." }
+        require(overlayScale.isFinite() && overlayScale in 0.15f..0.60f) { "Overlay size must be between 15 and 60 percent." }
+        require(overlayAnchorX.isFinite() && overlayAnchorX in -0.90f..0.90f) { "Overlay horizontal position is invalid." }
         require(durationMs <= Long.MAX_VALUE - timelineStartMs) { "Clip end exceeds the supported timeline range." }
     }
 
