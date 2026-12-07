@@ -1673,7 +1673,7 @@ private fun NovaAiApp() {
                                     }
                                     Text("Aspect ratio", color = Color.White, fontWeight = FontWeight.SemiBold)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf("16:9", "9:16", "1:1").forEach { ratio ->
+                                        listOf("16:9", "9:16").forEach { ratio ->
                                             OutlinedButton(
                                                 onClick = { runwayAspectRatio = ratio },
                                                 modifier = Modifier.weight(1f),
