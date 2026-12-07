@@ -1860,7 +1860,21 @@ private fun NovaAiApp() {
                                                  var waveformExpanded by remember(clip.id) { mutableStateOf(false) }
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("${if (clip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} ${index + 1} • ${clip.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
-                                                    TextButton(onClick = { recordAudioEdit(); audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        TextButton(onClick = {
+                                                            if (audioLayers.size >= MultiTrackTimeline.MAX_CLIPS) {
+                                                                audioLayerNotice = "Audio clip limit reached."
+                                                            } else {
+                                                                recordAudioEdit()
+                                                                val clipDuration = AudioLayerFadeSettings.timelineDurationMs(clip.sourceStartMs, clip.sourceEndMs, clip.playbackSpeed)
+                                                                val duplicate = clip.copy(id = "${clip.id}_copy_${System.currentTimeMillis()}", startMs = Math.addExact(clip.startMs, clipDuration))
+                                                                audioLayers = audioLayers + duplicate
+                                                                prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
+                                                                audioLayerNotice = "Audio clip duplicated after the original."
+                                                            }
+                                                        }) { Text("Duplicate") }
+                                                        TextButton(onClick = { recordAudioEdit(); audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
+                                                    }
                                                 }
                                                 TextButton(onClick = { waveformExpanded = !waveformExpanded }) {
     Text(if (waveformExpanded) "Hide decoded waveform" else "Show decoded waveform")
@@ -1962,7 +1976,20 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("SFX ${index + 1} • ${effect.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
-                                                    TextButton(onClick = { recordAudioEdit(); soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        TextButton(onClick = {
+                                                            if (soundEffects.size >= MultiTrackTimeline.MAX_CLIPS) {
+                                                                soundEffectNotice = "Sound effect clip limit reached."
+                                                            } else {
+                                                                recordAudioEdit()
+                                                                val duplicate = effect.copy(id = "${effect.id}_copy_${System.currentTimeMillis()}", startMs = Math.addExact(effect.startMs, effect.durationMs))
+                                                                soundEffects = soundEffects + duplicate
+                                                                prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
+                                                                soundEffectNotice = "Sound effect duplicated after the original."
+                                                            }
+                                                        }) { Text("Duplicate") }
+                                                        TextButton(onClick = { recordAudioEdit(); soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
+                                                    }
                                                 }
                                                 Text("POSITION • ${SceneTimeline.formatDuration(effect.startMs)}", color = Color(0xFFC4B5FD), fontSize = 10.sp)
                                                 Slider(value = effect.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> beginAudioSliderEdit("sfx:${effect.id}:position"); soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat(), onValueChangeFinished = { finishAudioSliderEdit("sfx:${effect.id}:position") })
