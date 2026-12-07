@@ -1576,6 +1576,27 @@ private fun NovaAiApp() {
                                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("NOVA VIDEO EDITOR", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Trim a clip and export MP4", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { undoSceneEdit() },
+                                            enabled = editHistory.undo.isNotEmpty(),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("↶ Undo scene edit") }
+                                        OutlinedButton(
+                                            onClick = { redoSceneEdit() },
+                                            enabled = editHistory.redo.isNotEmpty(),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("↷ Redo scene edit") }
+                                    }
+                                    Text(
+                                        "Scene history • ${editHistory.undo.size}/50 steps • covers scene order, duration, transitions, media assignment and split edits",
+                                        color = muted,
+                                        fontSize = 10.sp
+                                    )
                                     Text("This trim tool uses Media3 clipping and export to create a new MP4 for the selected start/end range, retaining supported audio and video. Export may take longer because media can be re-encoded.", color = muted, fontSize = 12.sp)
                                     Divider(color = Color(0xFF344158))
                                     Text("SCENE REEL EXPORT", color = cyan, fontWeight = FontWeight.Bold)
