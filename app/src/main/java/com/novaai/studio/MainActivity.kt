@@ -169,7 +169,7 @@ private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Lon
     return try { retriever.setDataSource(context, uri); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L } ?: error("Audio duration could not be read") } finally { retriever.release() }
 }
 
-private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut", val clipStartMs: Long = 0L, val clipEndMs: Long? = null)
+private data class ScenePlan(val title: String, val visual: String, val action: String, val dialogue: String, val mediaUri: String? = null, val durationSeconds: Int = 5, val transitionAfter: String = "Cut", val clipStartMs: Long = 0L, val clipEndMs: Long? = null, val timelineStartMs: Long? = null)
 
 private fun buildProjectExportTimeline(
     scenes: List<ScenePlan>,
@@ -189,10 +189,8 @@ private fun buildProjectExportTimeline(
     val openingMs = if (openingTitle.isNotBlank()) titleDurationMs else 0L
     val endingMs = if (endingTitle.isNotBlank()) titleDurationMs else 0L
     val transitions = scenes.map { it.transitionAfter }
-    val slots = SceneTimeline.buildSceneSlots(durations, transitions, openingMs)
-    val fullDuration = SceneTimeline.calculateTotalDurationMs(
-        durations, transitions, openingMs, endingMs
-    )
+    val slots = PlacedSceneTimeline.buildSceneSlots(durations, transitions, openingMs, scenes.map { it.timelineStartMs })
+    val fullDuration = PlacedSceneTimeline.calculateTotalDurationMs(slots, endingMs)
     val base = ProjectTimelineFactory.build(
         scenes = scenes.map { ProjectTimelineScene(it.mediaUri.orEmpty(), it.clipStartMs) },
         sceneSlots = slots,
@@ -536,7 +534,7 @@ private fun readProjects(raw: String?): List<SavedProject> {
             val sceneArray = p.optJSONArray("scenes") ?: JSONArray()
             val scenes = (0 until sceneArray.length()).map { j ->
                 val s = sceneArray.getJSONObject(j)
-                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut", s.optLong("clipStartMs", 0L).coerceAtLeast(0L), s.optLong("clipEndMs", -1L).takeIf { it > 0L })
+                ScenePlan(s.optString("title"), s.optString("visual"), s.optString("action"), s.optString("dialogue"), s.optString("mediaUri").takeIf { it.isNotBlank() }, s.optInt("durationSeconds", 5).coerceIn(2, 20), s.optString("transitionAfter", "Cut").takeIf { it in listOf("Cut", "Black pause 0.4s", "Black pause 0.8s") } ?: "Cut", s.optLong("clipStartMs", 0L).coerceAtLeast(0L), s.optLong("clipEndMs", -1L).takeIf { it > 0L }, s.optLong("timelineStartMs", -1L).takeIf { it >= 0L })
             }
             val mediaArray = p.optJSONArray("selectedMedia") ?: JSONArray()
             val media = (0 until mediaArray.length()).mapNotNull { mediaArray.optString(it).takeIf { value -> value.isNotBlank() } }
@@ -554,7 +552,7 @@ private fun writeProjects(projects: List<SavedProject>): String {
     val array = JSONArray()
     projects.forEach { p ->
         val scenes = JSONArray()
-        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter).put("clipStartMs", s.clipStartMs.coerceAtLeast(0L)).put("clipEndMs", s.clipEndMs ?: -1L)) }
+        p.scenes.forEach { s -> scenes.put(JSONObject().put("title", s.title).put("visual", s.visual).put("action", s.action).put("dialogue", s.dialogue).put("mediaUri", s.mediaUri ?: "").put("durationSeconds", s.durationSeconds.coerceIn(2, 20)).put("transitionAfter", s.transitionAfter).put("clipStartMs", s.clipStartMs.coerceAtLeast(0L)).put("clipEndMs", s.clipEndMs ?: -1L).put("timelineStartMs", s.timelineStartMs ?: -1L)) }
         val media = JSONArray()
         p.selectedMedia.forEach { media.put(it) }
         array.put(JSONObject().put("id", p.id).put("name", p.name).put("prompt", p.prompt)
@@ -956,7 +954,7 @@ private fun NovaAiApp() {
             sceneReelStatus = "Composing scene media into MP4…"
             scope.launch {
                 try {
-                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
+                    VideoEditor.exportSceneReel(context, sceneUris, outputUri, backgroundAudioUri, (imageDurationText.toIntOrNull() ?: 5).coerceIn(2, 20), openingTitle.trim(), endingTitle.trim(), (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8), voiceoverAudioUri, sceneDurations, sceneTransitions, exportScenes.map { it.dialogue }, burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(), musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds, buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong(), exportScenes.map { it.timelineStartMs })
                     sceneReelStatus = "Scene reel MP4 exported with title cards and mixed audio levels. Original scene clip audio is muted."
                 } catch (e: Exception) {
                     sceneReelStatus = e.message ?: "Scene reel export failed. Check the selected media files."
@@ -1892,19 +1890,23 @@ private fun NovaAiApp() {
                             val previewScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
                             val estimatedRuntimeMs = if (previewScenes.isEmpty()) 0L else runCatching {
                                 val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
-                                SceneTimeline.calculateTotalDurationMs(
-                                    sceneDurationsMs = previewScenes.map(::sceneTimelineDurationMs),
-                                    transitions = previewScenes.map { it.transitionAfter },
-                                    openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L,
-                                    endingTitleDurationMs = if (endingTitle.isNotBlank()) titleMs else 0L
+                                PlacedSceneTimeline.calculateTotalDurationMs(
+                                    PlacedSceneTimeline.buildSceneSlots(
+                                        previewScenes.map(::sceneTimelineDurationMs),
+                                        previewScenes.map { it.transitionAfter },
+                                        if (openingTitle.isNotBlank()) titleMs else 0L,
+                                        previewScenes.map { it.timelineStartMs }
+                                    ),
+                                    if (endingTitle.isNotBlank()) titleMs else 0L
                                 )
                             }.getOrDefault(0L)
                             val sceneSlots = if (previewScenes.isEmpty()) emptyList() else runCatching {
                                 val titleMs = (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L
-                                SceneTimeline.buildSceneSlots(
+                                PlacedSceneTimeline.buildSceneSlots(
                                     sceneDurationsMs = previewScenes.map(::sceneTimelineDurationMs),
                                     transitions = previewScenes.map { it.transitionAfter },
-                                    openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L
+                                    openingTitleDurationMs = if (openingTitle.isNotBlank()) titleMs else 0L,
+                                    requestedStartsMs = previewScenes.map { it.timelineStartMs }
                                 )
                             }.getOrDefault(emptyList())
                             val baseEditorTimeline = runCatching {
@@ -2028,6 +2030,44 @@ private fun NovaAiApp() {
                                                  val sourceIndex = plan.indexOf(scene)
                                                  val previousScene = previewScenes.getOrNull(slot.sceneIndex - 1)
                                                  val nextScene = previewScenes.getOrNull(slot.sceneIndex + 1)
+                                                 val previousSlot = sceneSlots.getOrNull(slot.sceneIndex - 1)
+                                                 val minimumStartMs = if (previousSlot == null) {
+                                                     if (openingTitle.isNotBlank()) (titleDurationText.toIntOrNull() ?: 3).coerceIn(2, 8) * 1_000L else 0L
+                                                 } else previousSlot.endMs + SceneTimeline.transitionPauseDurationMs(previewScenes[slot.sceneIndex - 1].transitionAfter)
+                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                     OutlinedButton(
+                                                         onClick = {
+                                                             if (sourceIndex >= 0) {
+                                                                 val nextStart = (slot.startMs - 500L).coerceAtLeast(minimumStartMs)
+                                                                 applySceneEdit(plan.mapIndexed { i, item -> if (i == sourceIndex) item.copy(timelineStartMs = nextStart) else item })
+                                                                 projectNotice = "Clip moved earlier on the video track. Following clips were reflowed; undo is available."
+                                                             }
+                                                         },
+                                                         enabled = sourceIndex >= 0 && slot.startMs > minimumStartMs,
+                                                         modifier = Modifier.weight(1f)
+                                                     ) { Text("← 0.5s") }
+                                                     OutlinedButton(
+                                                         onClick = {
+                                                             if (sourceIndex >= 0) {
+                                                                 val nextStart = Math.addExact(slot.startMs, 500L)
+                                                                 applySceneEdit(plan.mapIndexed { i, item -> if (i == sourceIndex) item.copy(timelineStartMs = nextStart) else item })
+                                                                 projectNotice = "Added 0.5s placement gap before this clip. Following clips were reflowed; undo is available."
+                                                             }
+                                                         },
+                                                         enabled = sourceIndex >= 0,
+                                                         modifier = Modifier.weight(1f)
+                                                     ) { Text("+ 0.5s gap") }
+                                                     OutlinedButton(
+                                                         onClick = {
+                                                             if (sourceIndex >= 0) {
+                                                                 applySceneEdit(plan.mapIndexed { i, item -> if (i == sourceIndex) item.copy(timelineStartMs = null) else item })
+                                                                 projectNotice = "Clip placement reset to automatic sequential position."
+                                                             }
+                                                         },
+                                                         enabled = sourceIndex >= 0 && scene.timelineStartMs != null,
+                                                         modifier = Modifier.weight(1f)
+                                                     ) { Text("Auto") }
+                                                 }
                                                  Row(
                                                      Modifier.fillMaxWidth(),
                                                      horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2378,7 +2418,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                             exportScenes.map { it.transitionAfter }, exportScenes.map { it.dialogue },
                                                             burnInSubtitles, subtitleFontSize.toInt(), subtitleBottomPadding.toInt(),
                                                             musicVolume, voiceoverVolume, exportFrameRate, exportScenes.map { it.clipStartMs }, exportScenes.map { it.clipEndMs }, musicFadeInSeconds, musicFadeOutSeconds, voiceFadeInSeconds, voiceFadeOutSeconds,
-                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong())
+                                                             buildProjectExportTimeline(exportScenes, backgroundAudioUri, voiceoverAudioUri, openingTitle, endingTitle, titleDurationText.toIntOrNull() ?: 3, musicVolume, voiceoverVolume, audioLayers, soundEffects), automaticDuckingEnabled, duckingGain, duckingAttackMs.toLong(), duckingReleaseMs.toLong(), exportScenes.map { it.timelineStartMs })
                                                     }
                                                     withContext(Dispatchers.IO) {
                                                         val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
