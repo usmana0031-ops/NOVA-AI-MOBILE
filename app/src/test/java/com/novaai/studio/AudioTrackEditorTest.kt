@@ -3,6 +3,7 @@ package com.novaai.studio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class AudioTrackEditorTest {
@@ -37,6 +38,40 @@ class AudioTrackEditorTest {
         assertEquals(2, changed.clipsOn(TimelineTrack.MUSIC).size)
         assertEquals(4_000L, changed.clips.single { it.id == "music-a" }.sourceEndMs)
         assertEquals(4_000L, changed.clips.single { it.id == "music-b" }.sourceStartMs)
+    }
+
+    @Test fun duplicatesClipImmediatelyAfterItAndPreservesProperties() {
+        val source = timeline().clips.single { it.id == "music-a" }.copy(
+            playbackSpeed = 1.5f, fadeInMs = 300L, fadeOutMs = 500L
+        )
+        val changed = AudioTrackEditor.duplicate(timeline().copy(
+            clips = timeline().clips.map { if (it.id == source.id) source else it }
+        ), "music-a", "music-copy")
+        val copy = changed.clips.single { it.id == "music-copy" }
+        assertEquals(source.timelineEndMs, copy.timelineStartMs)
+        assertEquals(source.track, copy.track)
+        assertEquals(source.sourceUri, copy.sourceUri)
+        assertEquals(source.sourceStartMs, copy.sourceStartMs)
+        assertEquals(source.sourceEndMs, copy.sourceEndMs)
+        assertEquals(source.playbackSpeed, copy.playbackSpeed)
+        assertEquals(source.gain, copy.gain)
+        assertEquals(source.fadeInMs, copy.fadeInMs)
+        assertEquals(source.fadeOutMs, copy.fadeOutMs)
+    }
+
+    @Test fun duplicateRejectsExistingId() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AudioTrackEditor.duplicate(timeline(), "music-a", "voice-a")
+        }
+    }
+
+    @Test fun duplicateRejectsWhenClipLimitReached() {
+        val full = MultiTrackTimeline((0 until MultiTrackTimeline.MAX_CLIPS).map { index ->
+            TimelineClip("clip-$index", TimelineTrack.MUSIC, "content://music/$index", 0L, 0L, 1_000L)
+        })
+        assertThrows(IllegalArgumentException::class.java) {
+            AudioTrackEditor.duplicate(full, "clip-0", "clip-copy")
+        }
     }
 
     @Test fun removesOnlySelectedClip() {
