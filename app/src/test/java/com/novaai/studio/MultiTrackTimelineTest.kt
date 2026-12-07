@@ -33,6 +33,25 @@ class MultiTrackTimelineTest {
         assertEquals(3, timeline.clips.size)
     }
 
+    @Test fun overlayLayoutPropertiesArePreservedAndValidated() {
+        val clip = TimelineClip(
+            "overlay-layout", TimelineTrack.VIDEO_OVERLAY_1, "content://media/overlay",
+            0L, 0L, 4_000L, overlayScale = 0.52f, overlayAnchorX = -0.45f
+        )
+        assertEquals(0.52f, clip.overlayScale)
+        assertEquals(-0.45f, clip.overlayAnchorX)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlayScaleOutsideSupportedRange() {
+        video().copy(track = TimelineTrack.VIDEO_OVERLAY_1, overlayScale = 0.9f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlayHorizontalPositionOutsideSupportedRange() {
+        video().copy(track = TimelineTrack.VIDEO_OVERLAY_1, overlayAnchorX = 1f)
+    }
+
     @Test fun splitPreservesSourceContinuityAndTimelinePosition() {
         val split = MultiTrackTimeline(listOf(video())).split("v1", 6_000L, "v1-right")
         val left = split.clips.first { it.id == "v1" }
