@@ -582,6 +582,7 @@ private fun NovaAiApp() {
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
     var audioLayers by remember { mutableStateOf(readAudioLayers(prefs.getString("audio_layers_json", "[]"))) }
+    var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
     var audioEditHistory by remember { mutableStateOf(EditHistory<AudioEditorSnapshot>()) }
     fun audioSnapshot() = AudioEditorSnapshot(writeAudioLayers(audioLayers), writeSoundEffects(soundEffects))
     fun recordAudioEdit() { audioEditHistory = audioEditHistory.record(audioSnapshot()) }
@@ -601,7 +602,6 @@ private fun NovaAiApp() {
         prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
         audioLayerNotice = "Audio edit restored."
     }
-    var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
     var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
     var voiceoverVolume by remember { mutableFloatStateOf(prefs.getFloat("voiceover_volume", 1f).coerceIn(0f, 1f)) }
