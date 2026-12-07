@@ -63,6 +63,16 @@ internal class RunwayVideoGenerationProvider(
         }
 
     override suspend fun download(resultUrl: String): ByteArray = withContext(Dispatchers.IO) {
+        val output = ByteArrayOutputStream()
+        downloadStream(resultUrl, output)
+        output.toByteArray()
+    }
+
+    /** Streams the MP4 directly to storage so large clips do not need to fit in phone RAM. */
+    override suspend fun downloadTo(resultUrl: String, destination: java.io.OutputStream): Long =
+        withContext(Dispatchers.IO) { downloadStream(resultUrl, destination) }
+
+    private fun downloadStream(resultUrl: String, destination: java.io.OutputStream): Long {
         val url = URL(resultUrl)
         require(url.protocol.equals("https", ignoreCase = true) && !url.host.isNullOrBlank()) {
             "Runway video downloads must use HTTPS."
@@ -86,24 +96,31 @@ internal class RunwayVideoGenerationProvider(
             }
             val length = connection.contentLengthLong
             require(length <= MAX_VIDEO_BYTES) { "Generated video exceeds the 200 MB download limit." }
-            val output = ByteArrayOutputStream(if (length in 1..Int.MAX_VALUE.toLong()) length.toInt() else 64 * 1024)
             connection.inputStream.use { input ->
+                val header = ByteArray(12)
+                var headerRead = 0
+                while (headerRead < header.size) {
+                    val count = input.read(header, headerRead, header.size - headerRead)
+                    if (count < 0) break
+                    headerRead += count
+                }
+                require(headerRead == 12 && header[4] == 'f'.code.toByte() &&
+                    header[5] == 't'.code.toByte() && header[6] == 'y'.code.toByte() && header[7] == 'p'.code.toByte()) {
+                    "Downloaded result is not a valid MP4 video."
+                }
+                destination.write(header)
+                var total = header.size.toLong()
                 val buffer = ByteArray(64 * 1024)
-                var total = 0L
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
                     require(total <= MAX_VIDEO_BYTES) { "Generated video exceeds the 200 MB download limit." }
-                    output.write(buffer, 0, count)
+                    destination.write(buffer, 0, count)
                 }
+                destination.flush()
+                return total
             }
-            val bytes = output.toByteArray()
-            require(bytes.size >= 12 && bytes[4] == 'f'.code.toByte() &&
-                bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()) {
-                "Downloaded result is not a valid MP4 video."
-            }
-            bytes
         } finally {
             connection.disconnect()
         }
