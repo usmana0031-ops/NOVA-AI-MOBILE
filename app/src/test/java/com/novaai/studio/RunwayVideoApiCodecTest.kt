@@ -20,16 +20,18 @@ class RunwayVideoApiCodecTest {
         assertEquals(5, payload.getInt("duration"))
     }
 
-    @Test fun mapsLandscapePortraitAndSquareRatios() {
+    @Test fun mapsOnlyVerifiedLandscapeAndPortraitRatios() {
         assertEquals("1280:720", RunwayVideoApiCodec.textToVideoPayload(
             VideoGenerationRequest("prompt", "gen4.5", durationSeconds = 5, aspectRatio = "16:9")
         ).getString("ratio"))
         assertEquals("720:1280", RunwayVideoApiCodec.textToVideoPayload(
             VideoGenerationRequest("prompt", "gen4.5", durationSeconds = 5, aspectRatio = "9:16")
         ).getString("ratio"))
-        assertEquals("960:960", RunwayVideoApiCodec.textToVideoPayload(
-            VideoGenerationRequest("prompt", "gen4.5", durationSeconds = 5, aspectRatio = "1:1")
-        ).getString("ratio"))
+        assertTrue(runCatching {
+            RunwayVideoApiCodec.textToVideoPayload(
+                VideoGenerationRequest("prompt", "gen4.5", durationSeconds = 5, aspectRatio = "1:1")
+            )
+        }.isFailure)
     }
 
     @Test fun mapsPendingAndRunningTaskStates() {
