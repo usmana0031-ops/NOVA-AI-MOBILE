@@ -189,10 +189,7 @@ internal class RunwayVideoGenerationProvider(
         private const val API_TIMEOUT_MS = 60_000
         private const val DOWNLOAD_TIMEOUT_MS = 180_000
         private const val MAX_API_RESPONSE_CHARS = 1024 * 1024
-        val SUPPORTED_MODELS = setOf(
-            "gen4.5", "veo3.1", "veo3.1_fast", "kling3.0_standard",
-            "kling3.0_pro", "seedance2_5", "seedance2_5_flash"
-        )
+        val SUPPORTED_MODELS = setOf(DEFAULT_MODEL)
     }
 }
 
@@ -211,8 +208,7 @@ internal object RunwayVideoApiCodec {
         val ratio = when (request.aspectRatio) {
             "16:9" -> "1280:720"
             "9:16" -> "720:1280"
-            "1:1" -> "960:960"
-            else -> throw IllegalArgumentException("Unsupported Runway aspect ratio.")
+            else -> throw IllegalArgumentException("Runway Gen-4.5 supports 16:9 or 9:16 video only.")
         }
         return JSONObject()
             .put("model", request.modelId)
