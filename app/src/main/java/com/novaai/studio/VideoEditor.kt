@@ -16,7 +16,7 @@ import java.nio.ByteBuffer
 import java.io.File
 import androidx.media3.common.C
 import androidx.media3.common.OverlaySettings
-import androidx.media3.common.StaticOverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
