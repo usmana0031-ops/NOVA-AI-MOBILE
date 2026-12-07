@@ -409,10 +409,8 @@ object VideoEditor {
             }
             val actualSceneDurationMs = if (isImage) requestedDurationMs else absoluteClipEndMs - clipStartMs
             val requestedTimelineStart = sceneTimelineStartsMs.getOrNull(index) ?: videoCursorMs
-            require(requestedTimelineStart >= videoCursorMs) {
-                "Scene ${index + 1} overlaps the previous clip. Move it later or reorder the video track."
-            }
-            val placementGapMs = requestedTimelineStart - videoCursorMs
+            val safeTimelineStart = maxOf(videoCursorMs, requestedTimelineStart)
+            val placementGapMs = safeTimelineStart - videoCursorMs
             if (placementGapMs > 0L) {
                 editedItems += blackGapMedia(placementGapMs)
                 videoCursorMs = Math.addExact(videoCursorMs, placementGapMs)
