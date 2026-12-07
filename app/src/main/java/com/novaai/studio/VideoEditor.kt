@@ -295,7 +295,8 @@ object VideoEditor {
         automaticDuckingEnabled: Boolean = true,
         duckingGain: Float = 0.35f,
         duckingAttackMs: Long = 120L,
-        duckingReleaseMs: Long = 280L
+        duckingReleaseMs: Long = 280L,
+        sceneTimelineStartsMs: List<Long?> = emptyList()
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
         val timelineVideoClips = editorTimeline?.clipsOn(TimelineTrack.VIDEO)
@@ -363,6 +364,19 @@ object VideoEditor {
             return EditedMediaItem.Builder(item).setFrameRate(frameRate).setRemoveAudio(true).build()
         }
         val editedItems = mutableListOf<EditedMediaItem>()
+        var videoCursorMs = if (openingTitle.isNotBlank()) titleDurationSeconds.coerceIn(2, 8) * 1_000L else 0L
+        fun blackGapMedia(durationMs: Long): EditedMediaItem {
+            require(durationMs > 0L) { "Timeline gap must be positive." }
+            val file = File(context.cacheDir, "nova_gap_${System.currentTimeMillis()}_${transitionFiles.size}.png")
+            val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            try {
+                Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not create a timeline gap frame." } }
+            } finally { bitmap.recycle() }
+            transitionFiles += file
+            val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(durationMs).build()
+            return EditedMediaItem.Builder(item).setFrameRate(frameRate).setRemoveAudio(true).build()
+        }
         if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
         sceneMedia.forEachIndexed { index, uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
@@ -394,6 +408,15 @@ object VideoEditor {
                 "Scene ${index + 1} has an empty or out-of-range video clip segment."
             }
             val actualSceneDurationMs = if (isImage) requestedDurationMs else absoluteClipEndMs - clipStartMs
+            val requestedTimelineStart = sceneTimelineStartsMs.getOrNull(index) ?: videoCursorMs
+            require(requestedTimelineStart >= videoCursorMs) {
+                "Scene ${index + 1} overlaps the previous clip. Move it later or reorder the video track."
+            }
+            val placementGapMs = requestedTimelineStart - videoCursorMs
+            if (placementGapMs > 0L) {
+                editedItems += blackGapMedia(placementGapMs)
+                videoCursorMs = Math.addExact(videoCursorMs, placementGapMs)
+            }
             val mediaItem = if (isImage) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
             } else {
@@ -411,6 +434,7 @@ object VideoEditor {
                 sceneBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
             }
             editedItems += sceneBuilder.build()
+            videoCursorMs = Math.addExact(videoCursorMs, actualSceneDurationMs)
             val transition = sceneTransitions.getOrNull(index) ?: "Cut"
             val pauseMs = SceneTimeline.transitionPauseDurationMs(transition)
             if (pauseMs > 0L && index < sceneMedia.lastIndex) {
@@ -427,16 +451,12 @@ object VideoEditor {
                 }
                 val transitionItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(pauseMs).build()
                 editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(frameRate).setRemoveAudio(true).build()
+                videoCursorMs = Math.addExact(videoCursorMs, pauseMs)
             }
         }
-        if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1000L
-        val timelineDurationMs = SceneTimeline.calculateTotalDurationMs(
-            sceneDurationsMs = sceneTimelineDurationsMs,
-            transitions = sceneTransitions,
-            openingTitleDurationMs = if (openingTitle.isNotBlank()) titleDurationMs else 0L,
-            endingTitleDurationMs = if (endingTitle.isNotBlank()) titleDurationMs else 0L
-        )
+        val timelineDurationMs = Math.addExact(videoCursorMs, if (endingTitle.isNotBlank()) titleDurationMs else 0L)
+        if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         require(timelineDurationMs > 0L) { "The scene reel has no usable timeline duration." }
         val audioClip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(0L)
