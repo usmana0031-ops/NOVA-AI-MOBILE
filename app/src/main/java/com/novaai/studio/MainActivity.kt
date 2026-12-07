@@ -76,6 +76,7 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
 }
 
 private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
+private data class AudioEditorSnapshot(val audioLayersJson: String, val soundEffectsJson: String)
 private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 
 private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
@@ -581,6 +582,25 @@ private fun NovaAiApp() {
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
     var audioLayers by remember { mutableStateOf(readAudioLayers(prefs.getString("audio_layers_json", "[]"))) }
+    var audioEditHistory by remember { mutableStateOf(EditHistory<AudioEditorSnapshot>()) }
+    fun audioSnapshot() = AudioEditorSnapshot(writeAudioLayers(audioLayers), writeSoundEffects(soundEffects))
+    fun recordAudioEdit() { audioEditHistory = audioEditHistory.record(audioSnapshot()) }
+    fun undoAudioEdit() {
+        val result = audioEditHistory.undo(audioSnapshot()) ?: return
+        audioLayers = readAudioLayers(result.first.audioLayersJson)
+        soundEffects = readSoundEffects(result.first.soundEffectsJson)
+        audioEditHistory = result.second
+        prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
+        audioLayerNotice = "Audio edit undone."
+    }
+    fun redoAudioEdit() {
+        val result = audioEditHistory.redo(audioSnapshot()) ?: return
+        audioLayers = readAudioLayers(result.first.audioLayersJson)
+        soundEffects = readSoundEffects(result.first.soundEffectsJson)
+        audioEditHistory = result.second
+        prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
+        audioLayerNotice = "Audio edit restored."
+    }
     var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
     var soundEffectNotice by rememberSaveable { mutableStateOf("Add impact, ambience or transition sounds.") }
     var musicVolume by remember { mutableFloatStateOf(prefs.getFloat("music_volume", 0.22f).coerceIn(0f, 1f)) }
@@ -665,7 +685,7 @@ private fun NovaAiApp() {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             AudioLayerClip("music_${System.currentTimeMillis()}_$index", TimelineTrack.MUSIC, uri.toString(), readAudioDurationMs(context, uri))
         }.getOrNull() }
-        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} music clip(s) added." }
+        if (additions.isNotEmpty()) { recordAudioEdit(); audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} music clip(s) added." }
         else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more music files."
     }
     val voiceLayersPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -673,7 +693,7 @@ private fun NovaAiApp() {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             AudioLayerClip("voice_${System.currentTimeMillis()}_$index", TimelineTrack.VOICEOVER, uri.toString(), readAudioDurationMs(context, uri))
         }.getOrNull() }
-        if (additions.isNotEmpty()) { audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} voice-over clip(s) added." }
+        if (additions.isNotEmpty()) { recordAudioEdit(); audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} voice-over clip(s) added." }
         else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more voice-over files."
     }
     val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -682,6 +702,7 @@ private fun NovaAiApp() {
             SoundEffectClip("sfx_${System.currentTimeMillis()}_${soundEffects.size}_$index", uri.toString(), readAudioDurationMs(context, uri))
         }.getOrNull() }
         if (additions.isNotEmpty()) {
+            recordAudioEdit()
             soundEffects = (soundEffects + additions).take(MultiTrackTimeline.MAX_CLIPS)
             prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply()
             soundEffectNotice = "${additions.size} sound effect(s) added."
@@ -1592,6 +1613,11 @@ private fun NovaAiApp() {
                                             modifier = Modifier.weight(1f)
                                         ) { Text("↷ Redo scene edit") }
                                     }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { undoAudioEdit() }, enabled = audioEditHistory.undo.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("↶ Undo audio") }
+                                        OutlinedButton(onClick = { redoAudioEdit() }, enabled = audioEditHistory.redo.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("↷ Redo audio") }
+                                    }
+                                    Text("Audio history • ${audioEditHistory.undo.size}/50 steps • clip import, remove, split, move and trim", color = muted, fontSize = 10.sp)
                                     Text(
                                         "Scene history • ${editHistory.undo.size}/50 steps • covers scene order, duration, transitions, media assignment and split edits",
                                         color = muted,
@@ -1803,10 +1829,12 @@ private fun NovaAiApp() {
                                             clips = audioLayers,
                                             durationMs = estimatedRuntimeMs,
                                             onMoveClip = { clipId, startMs ->
+                                                recordAudioEdit()
                                                 audioLayers = audioLayers.map { if (it.id == clipId) it.copy(startMs = startMs) else it }
                                                 prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
                                             },
                                             onTrimClip = { clipId, sourceStartMs, sourceEndMs ->
+                                                recordAudioEdit()
                                                 audioLayers = audioLayers.map { if (it.id == clipId) it.copy(sourceStartMs = sourceStartMs, sourceEndMs = sourceEndMs) else it }
                                                 prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
                                             }
@@ -1822,7 +1850,7 @@ private fun NovaAiApp() {
                                                  var waveformExpanded by remember(clip.id) { mutableStateOf(false) }
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("${if (clip.track == TimelineTrack.MUSIC) "MUSIC" else "VOICE"} ${index + 1} • ${clip.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
-                                                    TextButton(onClick = { audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
+                                                    TextButton(onClick = { recordAudioEdit(); audioLayers = audioLayers.filterNot { it.id == clip.id }; prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply() }) { Text("Remove") }
                                                 }
                                                 TextButton(onClick = { waveformExpanded = !waveformExpanded }) {
     Text(if (waveformExpanded) "Hide decoded waveform" else "Show decoded waveform")
@@ -1850,6 +1878,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                     val splitSource = clip.sourceStartMs + (clip.sourceEndMs - clip.sourceStartMs) / 2L
                                                     val splitOffset = splitSource - clip.sourceStartMs
                                                     if (splitSource > clip.sourceStartMs && splitSource < clip.sourceEndMs && audioLayers.size < MultiTrackTimeline.MAX_CLIPS) {
+                                                        recordAudioEdit()
                                                         val right = clip.copy(id = "${clip.id}_split_${System.currentTimeMillis()}", startMs = clip.startMs + (splitOffset / clip.playbackSpeed).toLong(), sourceStartMs = splitSource)
                                                         audioLayers = audioLayers.flatMap { if (it.id == clip.id) listOf(it.copy(sourceEndMs = splitSource), right) else listOf(it) }
                                                         prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply()
@@ -1923,7 +1952,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("SFX ${index + 1} • ${effect.durationMs / 1000f}s", color = Color.White, fontSize = 12.sp)
-                                                    TextButton(onClick = { soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
+                                                    TextButton(onClick = { recordAudioEdit(); soundEffects = soundEffects.filterNot { it.id == effect.id }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }) { Text("Remove") }
                                                 }
                                                 Text("POSITION • ${SceneTimeline.formatDuration(effect.startMs)}", color = Color(0xFFC4B5FD), fontSize = 10.sp)
                                                 Slider(value = effect.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(), onValueChange = { v -> soundEffects = soundEffects.map { if (it.id == effect.id) it.copy(startMs = v.toLong()) else it }; prefs.edit().putString("sound_effects_json", writeSoundEffects(soundEffects)).apply() }, valueRange = 0f..estimatedRuntimeMs.coerceAtLeast(1L).toFloat())
