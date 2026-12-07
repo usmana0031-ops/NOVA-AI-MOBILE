@@ -15,6 +15,9 @@ import android.net.Uri
 import java.nio.ByteBuffer
 import java.io.File
 import androidx.media3.common.C
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.StaticOverlaySettings
+import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
@@ -463,6 +466,41 @@ object VideoEditor {
         val sequences = mutableListOf(
             EditedMediaItemSequence.Builder(editedItems).build()
         )
+        val overlayClips = editorTimeline?.clips
+            ?.filter { it.track == TimelineTrack.VIDEO_OVERLAY_1 || it.track == TimelineTrack.VIDEO_OVERLAY_2 }
+            ?.sortedWith(compareBy<TimelineClip> { it.track.ordinal }.thenBy { it.timelineStartMs }.thenBy { it.id })
+            .orEmpty()
+        overlayClips.forEachIndexed { index, clip ->
+            val overlayUri = Uri.parse(clip.sourceUri)
+            verifyReadableSource(overlayUri, "Video overlay ${index + 1}", listOf("video/"))
+            val overlayDuration = MediaMetadataRetriever().run {
+                try {
+                    setDataSource(context, overlayUri)
+                    extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } finally {
+                    release()
+                }
+            } ?: throw IllegalArgumentException("Could not read video overlay ${index + 1} duration.")
+            require(clip.sourceEndMs <= overlayDuration) {
+                "Video overlay ${index + 1} source range exceeds the selected file duration."
+            }
+            require(clip.timelineEndMs <= timelineDurationMs) {
+                "Video overlay ${index + 1} extends beyond the project duration."
+            }
+            val overlayRange = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(clip.sourceStartMs)
+                .setEndPositionMs(clip.sourceEndMs)
+                .build()
+            val overlayItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(overlayUri).setClippingConfiguration(overlayRange).build()
+            ).setFrameRate(frameRate).setRemoveAudio(true).build()
+            val sequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
+            if (clip.timelineStartMs > 0L) sequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
+            sequence.addItem(overlayItem)
+            val remainingMs = timelineDurationMs - clip.timelineEndMs
+            if (remainingMs > 0L) sequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            sequences += sequence.build()
+        }
 
         // Give every timeline audio clip its own sequence. Separate sequences may
         // overlap, while addGap keeps each clip at its exact timeline position.
@@ -548,7 +586,29 @@ object VideoEditor {
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
-        val composition = Composition.Builder(sequences).build()
+        val compositionBuilder = Composition.Builder(sequences)
+        if (overlayClips.isNotEmpty()) {
+            compositionBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size =
+                    inputSizes.firstOrNull() ?: Size(1280, 720)
+
+                override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+                    if (inputId == 0) return StaticOverlaySettings.Builder().build()
+                    val clip = overlayClips.getOrNull(inputId - 1)
+                        ?: return StaticOverlaySettings.Builder().build()
+                    val timeMs = presentationTimeUs / 1_000L
+                    val active = timeMs >= clip.timelineStartMs && timeMs < clip.timelineEndMs
+                    val isTopTrack = clip.track == TimelineTrack.VIDEO_OVERLAY_1
+                    return StaticOverlaySettings.Builder()
+                        .setScale(0.34f, 0.34f)
+                        .setOverlayFrameAnchor(1f, 1f)
+                        .setBackgroundFrameAnchor(0.90f, if (isTopTrack) 0.86f else -0.86f)
+                        .setAlphaScale(if (active) 1f else 0f)
+                        .build()
+                }
+            })
+        }
+        val composition = compositionBuilder.build()
         val tempFile = File.createTempFile("nova_scene_reel_", ".mp4", context.cacheDir)
         // Media3 expects to create/write the destination itself.
         tempFile.delete()
