@@ -119,7 +119,35 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
 
 private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 private data class AudioEditorSnapshot(val audioLayersJson: String, val soundEffectsJson: String)
+private data class VideoOverlayClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val sourceEndMs: Long = durationMs, val track: TimelineTrack = TimelineTrack.VIDEO_OVERLAY_1)
 private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
+
+private fun readVideoOverlays(raw: String?): List<VideoOverlayClip> = runCatching {
+    val array = JSONArray(raw ?: "[]")
+    (0 until array.length()).mapNotNull { i ->
+        val p = array.getJSONObject(i)
+        val uri = p.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val duration = p.optLong("durationMs")
+        val track = runCatching { TimelineTrack.valueOf(p.optString("track")) }.getOrNull()
+        if (duration <= 0L || track !in listOf(TimelineTrack.VIDEO_OVERLAY_1, TimelineTrack.VIDEO_OVERLAY_2)) null
+        else {
+            val sourceStart = p.optLong("sourceStartMs").coerceIn(0L, duration - 1L)
+            val sourceEnd = p.optLong("sourceEndMs", duration).coerceIn(sourceStart + 1L, duration)
+            VideoOverlayClip(p.optString("id").ifBlank { "overlay_$i" }, uri, duration,
+                p.optLong("startMs").coerceAtLeast(0L), sourceStart, sourceEnd, track!!)
+        }
+    }.take(40)
+}.getOrDefault(emptyList())
+
+private fun writeVideoOverlays(items: List<VideoOverlayClip>): String {
+    val array = JSONArray()
+    items.forEach { clip ->
+        array.put(JSONObject().put("id", clip.id).put("uri", clip.uri).put("durationMs", clip.durationMs)
+            .put("startMs", clip.startMs).put("sourceStartMs", clip.sourceStartMs)
+            .put("sourceEndMs", clip.sourceEndMs).put("track", clip.track.name))
+    }
+    return array.toString()
+}
 
 private fun readAudioLayers(raw: String?): List<AudioLayerClip> = runCatching {
     val array = JSONArray(raw ?: "[]")
@@ -162,6 +190,15 @@ private fun writeSoundEffects(items: List<SoundEffectClip>): String {
     val array = JSONArray()
     items.forEach { p -> array.put(JSONObject().put("id", p.id).put("uri", p.uri).put("durationMs", p.durationMs).put("startMs", p.startMs).put("gain", p.gain.toDouble()).put("fadeInMs", p.fadeInMs).put("fadeOutMs", p.fadeOutMs)) }
     return array.toString()
+}
+
+private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?.takeIf { it > 0L } ?: error("Video duration could not be read")
+    } finally { retriever.release() }
 }
 
 private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Long {
@@ -622,6 +659,8 @@ private fun NovaAiApp() {
     var voiceoverAudioUri by remember { mutableStateOf(prefs.getString("voiceover_audio_uri", null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)) }
     var soundEffects by remember { mutableStateOf(readSoundEffects(prefs.getString("sound_effects_json", "[]"))) }
     var audioLayers by remember { mutableStateOf(readAudioLayers(prefs.getString("audio_layers_json", "[]"))) }
+    var videoOverlays by remember { mutableStateOf(readVideoOverlays(prefs.getString("video_overlays_json", "[]"))) }
+    var videoOverlayNotice by rememberSaveable { mutableStateOf("Add video clips as picture-in-picture overlays on two independent tracks.") }
     var audioLayerNotice by rememberSaveable { mutableStateOf("Import multiple music and voice-over clips; each gets its own timeline position and gain.") }
     var audioEditHistory by remember { mutableStateOf(EditHistory<AudioEditorSnapshot>()) }
     fun audioSnapshot() = AudioEditorSnapshot(writeAudioLayers(audioLayers), writeSoundEffects(soundEffects))
