@@ -774,6 +774,39 @@ private fun NovaAiApp() {
     var exportFrameRate by rememberSaveable { mutableIntStateOf(VideoExportFrameRate.normalize(prefs.getInt("scene_export_fps", 30))) }
     var videoStatus by rememberSaveable { mutableStateOf("Select a video to begin.") }
     var videoBusy by remember { mutableStateOf(false) }
+    var runwayApiKeyDraft by remember { mutableStateOf(RunwayCredentialStore.read(context).orEmpty()) }
+    var runwayPrompt by rememberSaveable { mutableStateOf("") }
+    var runwayDurationSeconds by rememberSaveable { mutableIntStateOf(5) }
+    var runwayAspectRatio by rememberSaveable { mutableStateOf("16:9") }
+    var runwayBusy by remember { mutableStateOf(false) }
+    var runwayConfirmGeneration by remember { mutableStateOf(false) }
+    var runwayStatus by rememberSaveable { mutableStateOf("Runway video generation is optional and may use paid credits.") }
+    var runwayJob by remember {
+        mutableStateOf(
+            prefs.getString("runway_task_id", null)?.takeIf { it.isNotBlank() }?.let { taskId ->
+                val savedPrompt = prefs.getString("runway_task_prompt", null)?.takeIf { it.isNotBlank() }
+                if (savedPrompt == null) null else {
+                    val resultUrl = prefs.getString("runway_result_url", null)?.takeIf { it.startsWith("https://") }
+                    VideoGenerationJob(
+                        id = "restored_$taskId", prompt = savedPrompt,
+                        providerId = RunwayVideoGenerationProvider.PROVIDER_ID,
+                        modelId = RunwayVideoGenerationProvider.DEFAULT_MODEL,
+                        status = if (resultUrl != null) VideoGenerationStatus.SUCCEEDED else VideoGenerationStatus.SUBMITTED,
+                        remoteJobId = taskId, progressPercent = if (resultUrl != null) 100 else 0,
+                        resultUrl = resultUrl
+                    )
+                }
+            }
+        )
+    }
+    fun saveRunwayJob(job: VideoGenerationJob) {
+        runwayJob = job
+        prefs.edit()
+            .putString("runway_task_id", job.remoteJobId.orEmpty())
+            .putString("runway_task_prompt", job.prompt)
+            .putString("runway_result_url", job.resultUrl.orEmpty())
+            .apply()
+    }
     var sceneReelBusy by remember { mutableStateOf(false) }
     var burnInSubtitles by rememberSaveable { mutableStateOf(true) }
     var subtitleFontSize by rememberSaveable { mutableFloatStateOf(prefs.getFloat("subtitle_font_size", 25f).coerceIn(18f, 32f)) }
@@ -845,6 +878,27 @@ private fun NovaAiApp() {
                 } finally { videoBusy = false }
             }
         } else videoStatus = "Select a source video before exporting."
+    }
+    val runwayVideoSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
+        val resultUrl = runwayJob?.resultUrl
+        if (outputUri != null && !resultUrl.isNullOrBlank()) {
+            runwayBusy = true
+            runwayStatus = "Downloading the provider-confirmed MP4…"
+            scope.launch {
+                try {
+                    val bytes = RunwayVideoGenerationProvider(RunwayCredentialStore.read(context).orEmpty()).download(resultUrl)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(outputUri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Could not open the selected MP4 destination.")
+                    }
+                    runwayStatus = "Generated MP4 saved to your selected folder."
+                } catch (error: Exception) {
+                    runwayStatus = error.message ?: "Could not download the generated video."
+                } finally {
+                    runwayBusy = false
+                }
+            }
+        }
     }
     val sceneReelExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
         val exportScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
@@ -1560,6 +1614,168 @@ private fun NovaAiApp() {
                         }
                     }
                     "Video Editor" -> {
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(20.dp)) {
+                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("NOVA AI VIDEO GENERATOR", color = cyan, fontWeight = FontWeight.Bold)
+                                    Text("Text-to-video • Runway Gen-4.5", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                    Text("Optional cloud generation. Your prompt is sent to Runway after approval; the provider may charge credits. Local editing and export remain available without this service.", color = muted, fontSize = 12.sp)
+                                    OutlinedTextField(
+                                        value = runwayApiKeyDraft,
+                                        onValueChange = { runwayApiKeyDraft = it.take(8192) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Runway API key") },
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        singleLine = true
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching { RunwayCredentialStore.save(context, runwayApiKeyDraft) }
+                                                    .onSuccess { runwayStatus = "Runway API key saved in encrypted device storage." }
+                                                    .onFailure { runwayStatus = it.message ?: "Could not save Runway API key." }
+                                            },
+                                            enabled = runwayApiKeyDraft.isNotBlank() && !runwayBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Save key") }
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching { RunwayCredentialStore.clear(context) }
+                                                    .onSuccess { runwayApiKeyDraft = ""; runwayStatus = "Saved Runway API key removed." }
+                                                    .onFailure { runwayStatus = it.message ?: "Could not remove Runway API key." }
+                                            },
+                                            enabled = !runwayBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Remove key") }
+                                    }
+                                    OutlinedTextField(
+                                        value = runwayPrompt,
+                                        onValueChange = { runwayPrompt = it.take(1_000) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Describe the video (max 1,000 characters)") },
+                                        placeholder = { Text("Subject, action, location, camera movement, lighting and mood…") },
+                                        minLines = 3
+                                    )
+                                    Text("Duration", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(5, 10).forEach { seconds ->
+                                            OutlinedButton(
+                                                onClick = { runwayDurationSeconds = seconds },
+                                                modifier = Modifier.weight(1f),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = if (runwayDurationSeconds == seconds) cyan else Color.White
+                                                )
+                                            ) { Text(if (runwayDurationSeconds == seconds) "✓ $seconds sec" else "$seconds sec") }
+                                        }
+                                    }
+                                    Text("Aspect ratio", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("16:9", "9:16", "1:1").forEach { ratio ->
+                                            OutlinedButton(
+                                                onClick = { runwayAspectRatio = ratio },
+                                                modifier = Modifier.weight(1f),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = if (runwayAspectRatio == ratio) cyan else Color.White
+                                                )
+                                            ) { Text(if (runwayAspectRatio == ratio) "✓ $ratio" else ratio) }
+                                        }
+                                    }
+                                    Text(
+                                        if (allowPaid) "Owner cloud approval is ON; generation still needs separate confirmation below."
+                                        else "Cloud generation is locked. Enable Allow cloud AI requests in Owner Control Center first.",
+                                        color = if (allowPaid) cyan else Color(0xFFFFD166), fontSize = 11.sp
+                                    )
+                                    Button(
+                                        onClick = { runwayConfirmGeneration = true },
+                                        enabled = allowPaid && !runwayBusy && runwayApiKeyDraft.isNotBlank() &&
+                                            runwayPrompt.isNotBlank() && runwayPrompt.length <= 1_000,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(if (runwayBusy) "Working…" else "Generate video • approval required") }
+                                    val activeRunwayJob = runwayJob
+                                    if (activeRunwayJob?.remoteJobId != null) {
+                                        Text("Task: ${activeRunwayJob.status.name} • ${activeRunwayJob.remoteJobId}", color = cyan, fontSize = 12.sp)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val task = runwayJob ?: return@OutlinedButton
+                                                    runwayBusy = true
+                                                    runwayStatus = "Checking provider task status…"
+                                                    scope.launch {
+                                                        try {
+                                                            val snapshot = RunwayVideoGenerationProvider(RunwayCredentialStore.read(context).orEmpty()).refresh(task.remoteJobId.orEmpty())
+                                                            val updated = VideoGenerationProviderMapper.refresh(task, snapshot)
+                                                            saveRunwayJob(updated)
+                                                            runwayStatus = when (updated.status) {
+                                                                VideoGenerationStatus.SUCCEEDED -> "Runway confirmed the video is ready."
+                                                                VideoGenerationStatus.FAILED -> updated.errorMessage ?: "Runway generation failed."
+                                                                else -> "Provider status: ${updated.status.name}. Check again later."
+                                                            }
+                                                        } catch (error: Exception) {
+                                                            runwayStatus = error.message ?: "Could not refresh the Runway task."
+                                                        } finally { runwayBusy = false }
+                                                    }
+                                                },
+                                                enabled = !runwayBusy && activeRunwayJob.status in setOf(VideoGenerationStatus.SUBMITTED, VideoGenerationStatus.PROCESSING),
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Check status") }
+                                            OutlinedButton(
+                                                onClick = { runwayVideoSaveLauncher.launch("NOVA_AI_generated.mp4") },
+                                                enabled = !runwayBusy && activeRunwayJob.status == VideoGenerationStatus.SUCCEEDED,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Save MP4") }
+                                        }
+                                    }
+                                    if (runwayBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
+                                    Text(runwayStatus, color = cyan, fontSize = 12.sp)
+                                    if (runwayConfirmGeneration) {
+                                        AlertDialog(
+                                            onDismissRequest = { if (!runwayBusy) runwayConfirmGeneration = false },
+                                            title = { Text("Approve paid video generation?") },
+                                            text = { Text(
+                                                "This sends your prompt to Runway using the Gen-4.5 model for a $runwayDurationSeconds-second $runwayAspectRatio clip. Runway may charge credits. The request cannot be undone after submission. Continue only if you approve this cloud upload and possible charge."
+                                            ) },
+                                            confirmButton = {
+                                                TextButton(
+                                                    onClick = {
+                                                        runwayConfirmGeneration = false
+                                                        runwayBusy = true
+                                                        runwayStatus = "Submitting approved generation request to Runway…"
+                                                        scope.launch {
+                                                            try {
+                                                                val key = RunwayCredentialStore.read(context).orEmpty()
+                                                                check(key.isNotBlank()) { "Save your Runway API key first." }
+                                                                val request = VideoGenerationRequest(
+                                                                    prompt = runwayPrompt.trim(),
+                                                                    modelId = RunwayVideoGenerationProvider.DEFAULT_MODEL,
+                                                                    durationSeconds = runwayDurationSeconds,
+                                                                    aspectRatio = runwayAspectRatio
+                                                                )
+                                                                val provider = RunwayVideoGenerationProvider(key)
+                                                                val local = VideoGenerationJob(
+                                                                    id = java.util.UUID.randomUUID().toString(),
+                                                                    prompt = runwayPrompt.trim(),
+                                                                    providerId = RunwayVideoGenerationProvider.PROVIDER_ID,
+                                                                    modelId = RunwayVideoGenerationProvider.DEFAULT_MODEL
+                                                                ).beginSubmission()
+                                                                val remote = provider.submit(request)
+                                                                saveRunwayJob(VideoGenerationProviderMapper.submitted(local, remote))
+                                                                runwayStatus = "Runway accepted the task. Check status after a short wait; no progress is invented."
+                                                            } catch (error: Exception) {
+                                                                runwayStatus = error.message ?: "Runway video request failed."
+                                                            } finally { runwayBusy = false }
+                                                        }
+                                                    },
+                                                    enabled = !runwayBusy
+                                                ) { Text("Approve and generate") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { runwayConfirmGeneration = false }) { Text("Cancel") }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         item {
                             val previewScenes = plan.filter { !it.mediaUri.isNullOrBlank() }
                             val estimatedRuntimeMs = if (previewScenes.isEmpty()) 0L else runCatching {
