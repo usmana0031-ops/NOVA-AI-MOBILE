@@ -602,7 +602,7 @@ object VideoEditor {
                     return StaticOverlaySettings.Builder()
                         .setScale(clip.overlayScale, clip.overlayScale)
                         .setOverlayFrameAnchor(1f, 1f)
-                        .setBackgroundFrameAnchor(clip.overlayAnchorX, if (isTopTrack) 0.86f else -0.86f)
+                        .setBackgroundFrameAnchor(clip.overlayAnchorX, clip.overlayAnchorY)
                         .setAlphaScale(if (active) 1f else 0f)
                         .build()
                 }
