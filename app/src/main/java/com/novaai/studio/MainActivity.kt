@@ -119,7 +119,7 @@ private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
 
 private data class SoundEffectClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val gain: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 private data class AudioEditorSnapshot(val audioLayersJson: String, val soundEffectsJson: String)
-private data class VideoOverlayClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val sourceEndMs: Long = durationMs, val track: TimelineTrack = TimelineTrack.VIDEO_OVERLAY_1)
+private data class VideoOverlayClip(val id: String, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val sourceEndMs: Long = durationMs, val track: TimelineTrack = TimelineTrack.VIDEO_OVERLAY_1, val scale: Float = 0.34f, val anchorX: Float = 0.90f)
 private data class AudioLayerClip(val id: String, val track: TimelineTrack, val uri: String, val durationMs: Long, val startMs: Long = 0L, val sourceStartMs: Long = 0L, val gain: Float = 1f, val sourceEndMs: Long = durationMs, val playbackSpeed: Float = 1f, val fadeInMs: Long = 0L, val fadeOutMs: Long = 0L)
 
 private fun readVideoOverlays(raw: String?): List<VideoOverlayClip> = runCatching {
@@ -134,7 +134,9 @@ private fun readVideoOverlays(raw: String?): List<VideoOverlayClip> = runCatchin
             val sourceStart = p.optLong("sourceStartMs").coerceIn(0L, duration - 1L)
             val sourceEnd = p.optLong("sourceEndMs", duration).coerceIn(sourceStart + 1L, duration)
             VideoOverlayClip(p.optString("id").ifBlank { "overlay_$i" }, uri, duration,
-                p.optLong("startMs").coerceAtLeast(0L), sourceStart, sourceEnd, track!!)
+                p.optLong("startMs").coerceAtLeast(0L), sourceStart, sourceEnd, track!!,
+                p.optDouble("scale", 0.34).toFloat().coerceIn(0.15f, 0.60f),
+                p.optDouble("anchorX", 0.90).toFloat().coerceIn(-0.90f, 0.90f))
         }
     }.take(40)
 }.getOrDefault(emptyList())
@@ -144,7 +146,8 @@ private fun writeVideoOverlays(items: List<VideoOverlayClip>): String {
     items.forEach { clip ->
         array.put(JSONObject().put("id", clip.id).put("uri", clip.uri).put("durationMs", clip.durationMs)
             .put("startMs", clip.startMs).put("sourceStartMs", clip.sourceStartMs)
-            .put("sourceEndMs", clip.sourceEndMs).put("track", clip.track.name))
+            .put("sourceEndMs", clip.sourceEndMs).put("track", clip.track.name)
+            .put("scale", clip.scale.toDouble()).put("anchorX", clip.anchorX.toDouble()))
     }
     return array.toString()
 }
@@ -260,7 +263,7 @@ private fun buildProjectExportTimeline(
         val sourceEnd = clip.sourceEndMs.coerceIn(sourceStart + 1L, clip.durationMs)
         if (start >= fullDuration) timeline else {
             val cappedEnd = minOf(sourceEnd, sourceStart + (fullDuration - start))
-            if (cappedEnd <= sourceStart) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, cappedEnd))
+            if (cappedEnd <= sourceStart) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, cappedEnd, overlayScale = clip.scale, overlayAnchorX = clip.anchorX))
         }
     }
 }
@@ -2046,6 +2049,16 @@ private fun NovaAiApp() {
                                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text("${if (clip.track == TimelineTrack.VIDEO_OVERLAY_1) "OVERLAY 1 • TOP RIGHT" else "OVERLAY 2 • BOTTOM RIGHT"} • ${SceneTimeline.formatDuration(clip.sourceEndMs - clip.sourceStartMs)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                                 Text("Timeline start • ${SceneTimeline.formatDuration(clip.startMs)}", color = cyan, fontSize = 10.sp)
+                                                Text("Overlay size • ${(clip.scale * 100).toInt()}%", color = muted, fontSize = 10.sp)
+                                                Slider(value = clip.scale, onValueChange = { value ->
+                                                    videoOverlays = videoOverlays.map { if (it.id == clip.id) it.copy(scale = value.coerceIn(0.15f, 0.60f)) else it }
+                                                    prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+                                                }, valueRange = 0.15f..0.60f)
+                                                Text("Horizontal position • ${(clip.anchorX * 100).toInt()}", color = muted, fontSize = 10.sp)
+                                                Slider(value = clip.anchorX, onValueChange = { value ->
+                                                    videoOverlays = videoOverlays.map { if (it.id == clip.id) it.copy(anchorX = value.coerceIn(-0.90f, 0.90f)) else it }
+                                                    prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+                                                }, valueRange = -0.90f..0.90f)
                                                 Slider(value = clip.startMs.coerceIn(0L, estimatedRuntimeMs.coerceAtLeast(0L)).toFloat(),
                                                     onValueChange = { value ->
                                                         videoOverlays = videoOverlays.map { if (it.id == clip.id) it.copy(startMs = value.toLong().coerceIn(0L, (estimatedRuntimeMs - 1L).coerceAtLeast(0L))) else it }
