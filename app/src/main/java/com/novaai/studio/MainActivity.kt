@@ -218,7 +218,8 @@ private fun buildProjectExportTimeline(
     musicGain: Float,
     voiceoverGain: Float,
     audioLayers: List<AudioLayerClip> = emptyList(),
-    soundEffects: List<SoundEffectClip> = emptyList()
+    soundEffects: List<SoundEffectClip> = emptyList(),
+    videoOverlays: List<VideoOverlayClip> = emptyList()
 ): MultiTrackTimeline {
     if (scenes.isEmpty()) return MultiTrackTimeline()
     val durations = scenes.map(::sceneTimelineDurationMs)
@@ -247,11 +248,20 @@ private fun buildProjectExportTimeline(
             timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, sourceEnd, playbackSpeed = clip.playbackSpeed, gain = clip.gain, fadeInMs = fades.fadeInMs, fadeOutMs = fades.fadeOutMs))
         }
     }
-    return soundEffects.fold(withAudioLayers) { timeline, effect ->
+    val withSoundEffects = soundEffects.fold(withAudioLayers) { timeline, effect ->
         val start = effect.startMs.coerceIn(0L, (fullDuration - 1L).coerceAtLeast(0L))
         val sourceEnd = minOf(effect.durationMs, (fullDuration - start).coerceAtLeast(0L))
         if (fullDuration <= start || sourceEnd <= 0L) timeline else
             timeline.add(TimelineClip(effect.id, TimelineTrack.SOUND_EFFECT, effect.uri, start, 0L, sourceEnd, gain = effect.gain, fadeInMs = effect.fadeInMs.coerceAtMost(sourceEnd), fadeOutMs = effect.fadeOutMs.coerceAtMost(sourceEnd)))
+    }
+    return videoOverlays.fold(withSoundEffects) { timeline, clip ->
+        val start = clip.startMs.coerceAtLeast(0L)
+        val sourceStart = clip.sourceStartMs.coerceIn(0L, clip.durationMs - 1L)
+        val sourceEnd = clip.sourceEndMs.coerceIn(sourceStart + 1L, clip.durationMs)
+        if (start >= fullDuration) timeline else {
+            val cappedEnd = minOf(sourceEnd, sourceStart + (fullDuration - start))
+            if (cappedEnd <= sourceStart) timeline else timeline.add(TimelineClip(clip.id, clip.track, clip.uri, start, sourceStart, cappedEnd))
+        }
     }
 }
 
