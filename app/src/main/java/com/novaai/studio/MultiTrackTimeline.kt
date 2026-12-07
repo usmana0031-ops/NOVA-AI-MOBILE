@@ -7,7 +7,7 @@ package com.novaai.studio
  * positions are milliseconds from project start; source ranges are milliseconds
  * in the original media. Audio tracks may overlap for mixing.
  */
-internal enum class TimelineTrack { VIDEO, MUSIC, VOICEOVER, SOUND_EFFECT }
+internal enum class TimelineTrack { VIDEO, VIDEO_OVERLAY_1, VIDEO_OVERLAY_2, MUSIC, VOICEOVER, SOUND_EFFECT }
 
 internal data class TimelineClip(
     val id: String,
