@@ -20,6 +20,18 @@ internal object AudioTrackEditor {
     fun split(timeline: MultiTrackTimeline, clipId: String, atMs: Long, newId: String) =
         timeline.split(clipId, atMs, newId)
 
+    /** Creates a property-preserving copy immediately after the source clip. */
+    fun duplicate(timeline: MultiTrackTimeline, clipId: String, newId: String): MultiTrackTimeline {
+        val source = timeline.clips.firstOrNull { it.id == clipId }
+            ?: throw IllegalArgumentException("Clip was not found.")
+        require(newId.isNotBlank() && timeline.clips.none { it.id == newId }) {
+            "A new unique id is required for the duplicate."
+        }
+        val duplicateStart = source.timelineEndMs
+        val duplicate = source.copy(id = newId, timelineStartMs = duplicateStart)
+        return timeline.add(duplicate)
+    }
+
     fun remove(timeline: MultiTrackTimeline, clipId: String) =
         timeline.remove(clipId)
 
