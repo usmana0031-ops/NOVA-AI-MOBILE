@@ -785,6 +785,21 @@ private fun NovaAiApp() {
         if (additions.isNotEmpty()) { recordAudioEdit(); audioLayers = (audioLayers + additions).take(MultiTrackTimeline.MAX_CLIPS); prefs.edit().putString("audio_layers_json", writeAudioLayers(audioLayers)).apply(); audioLayerNotice = "${additions.size} voice-over clip(s) added." }
         else if (uris.isNotEmpty()) audioLayerNotice = "Could not read one or more voice-over files."
     }
+    val videoOverlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            require(mime.startsWith("video/")) { "Choose video files for overlay tracks." }
+            val duration = readVideoDurationMs(context, uri)
+            VideoOverlayClip("overlay_${System.currentTimeMillis()}_$index", uri.toString(), duration,
+                track = if ((videoOverlays.size + index) % 2 == 0) TimelineTrack.VIDEO_OVERLAY_1 else TimelineTrack.VIDEO_OVERLAY_2)
+        }.getOrNull() }
+        if (additions.isNotEmpty()) {
+            videoOverlays = (videoOverlays + additions).take(40)
+            prefs.edit().putString("video_overlays_json", writeVideoOverlays(videoOverlays)).apply()
+            videoOverlayNotice = "${additions.size} video overlay clip(s) added."
+        } else if (uris.isNotEmpty()) videoOverlayNotice = "Could not read the selected video overlay files."
+    }
     val soundEffectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val additions = uris.mapIndexedNotNull { index, uri -> runCatching {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
