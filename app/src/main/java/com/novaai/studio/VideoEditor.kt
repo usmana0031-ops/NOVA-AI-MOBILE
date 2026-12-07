@@ -600,9 +600,9 @@ object VideoEditor {
                     val active = timeMs >= clip.timelineStartMs && timeMs < clip.timelineEndMs
                     val isTopTrack = clip.track == TimelineTrack.VIDEO_OVERLAY_1
                     return StaticOverlaySettings.Builder()
-                        .setScale(0.34f, 0.34f)
+                        .setScale(clip.overlayScale, clip.overlayScale)
                         .setOverlayFrameAnchor(1f, 1f)
-                        .setBackgroundFrameAnchor(0.90f, if (isTopTrack) 0.86f else -0.86f)
+                        .setBackgroundFrameAnchor(clip.overlayAnchorX, if (isTopTrack) 0.86f else -0.86f)
                         .setAlphaScale(if (active) 1f else 0f)
                         .build()
                 }
