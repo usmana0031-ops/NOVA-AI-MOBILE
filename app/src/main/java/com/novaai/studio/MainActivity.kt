@@ -69,6 +69,48 @@ private fun String.toAspectRatio(): Float? = when (this) {
     else -> null
 }
 
+private suspend fun importGeneratedVideoToGallery(
+    context: android.content.Context,
+    provider: VideoGenerationProvider,
+    resultUrl: String,
+    displayName: String
+): Pair<Uri, Long> {
+    require(resultUrl.startsWith("https://")) { "Generated video URL must use HTTPS." }
+    val values = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        if (Build.VERSION.SDK_INT >= 29) {
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NOVA AI/Generated")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+    }
+    val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        ?: throw IllegalStateException("Could not create a Gallery video entry.")
+    try {
+        val copiedBytes = context.contentResolver.openOutputStream(uri)?.use { output ->
+            provider.downloadTo(resultUrl, output)
+        } ?: throw IllegalStateException("Could not open the Gallery video output.")
+        require(copiedBytes > 0L) { "The generated video download was empty." }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+            context.contentResolver.update(uri, ready, null, null)
+        }
+        val retriever = MediaMetadataRetriever()
+        val durationMs = try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.takeIf { it > 0L }
+                ?: throw IllegalStateException("The saved MP4 duration could not be read.")
+        } finally {
+            retriever.release()
+        }
+        return uri to durationMs
+    } catch (error: Exception) {
+        context.contentResolver.delete(uri, null, null)
+        throw error
+    }
+}
+
 private fun sceneTimelineDurationMs(scene: ScenePlan): Long {
     val requested = scene.durationSeconds.coerceIn(2, 20) * 1_000L
     val end = scene.clipEndMs ?: Math.addExact(scene.clipStartMs, requested)
@@ -781,6 +823,7 @@ private fun NovaAiApp() {
     var runwayBusy by remember { mutableStateOf(false) }
     var runwayConfirmGeneration by remember { mutableStateOf(false) }
     var runwayStatus by rememberSaveable { mutableStateOf("Runway video generation is optional and may use paid credits.") }
+    var runwayImportedJobId by rememberSaveable { mutableStateOf(prefs.getString("runway_imported_job_id", "") ?: "") }
     var runwayJob by remember {
         mutableStateOf(
             prefs.getString("runway_task_id", null)?.takeIf { it.isNotBlank() }?.let { taskId ->
@@ -1727,6 +1770,72 @@ private fun NovaAiApp() {
                                                 modifier = Modifier.weight(1f)
                                             ) { Text("Save MP4") }
                                         }
+                                    }
+                                    if (activeRunwayJob.status == VideoGenerationStatus.SUCCEEDED) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val completedJob = runwayJob ?: return@OutlinedButton
+                                                val resultUrl = completedJob.resultUrl ?: return@OutlinedButton
+                                                if (completedJob.id == runwayImportedJobId) {
+                                                    runwayStatus = "This generated clip is already in the project."
+                                                } else if (plan.size >= 100) {
+                                                    runwayStatus = "Project scene limit reached. Remove a scene before importing another clip."
+                                                } else {
+                                                    runwayBusy = true
+                                                    runwayStatus = "Importing generated MP4 into the project timeline…"
+                                                    scope.launch {
+                                                        try {
+                                                            val imported = withContext(Dispatchers.IO) {
+                                                                importGeneratedVideoToGallery(
+                                                                    context,
+                                                                    RunwayVideoGenerationProvider(RunwayCredentialStore.read(context).orEmpty()),
+                                                                    resultUrl,
+                                                                    "NOVA_AI_${System.currentTimeMillis()}.mp4"
+                                                                )
+                                                            }
+                                                            val mediaUri = imported.first
+                                                            val durationSeconds = kotlin.math.ceil(imported.second / 1000.0)
+                                                                .toInt().coerceIn(2, 20)
+                                                            val newScene = ScenePlan(
+                                                                title = "AI Generated Clip ${plan.size + 1}",
+                                                                visual = completedJob.prompt,
+                                                                action = "Runway Gen-4.5 generated video",
+                                                                dialogue = "",
+                                                                mediaUri = mediaUri.toString(),
+                                                                durationSeconds = durationSeconds
+                                                            )
+                                                            applySceneEdit(plan + newScene)
+                                                            selectedMedia = (selectedMedia + mediaUri).distinct().take(40)
+                                                            runwayImportedJobId = completedJob.id
+                                                            prefs.edit()
+                                                                .putString("runway_imported_job_id", completedJob.id)
+                                                                .putString("selected_media", JSONArray(selectedMedia.map { it.toString() }).toString())
+                                                                .apply()
+                                                            val projectId = activeProjectId
+                                                            if (projectId != null) {
+                                                                val existing = projects.firstOrNull { it.id == projectId }
+                                                                if (existing != null) {
+                                                                    val updatedProject = existing.copy(
+                                                                        scenes = plan + newScene,
+                                                                        selectedMedia = (existing.selectedMedia + mediaUri.toString()).distinct().take(40)
+                                                                    )
+                                                                    projects = listOf(updatedProject) + projects.filterNot { it.id == projectId }
+                                                                    prefs.edit().putString("projects_json", writeProjects(projects)).apply()
+                                                                }
+                                                            }
+                                                            runwayStatus = "Generated MP4 imported into Gallery and added as a new project timeline scene (${durationSeconds}s)."
+                                                        } catch (error: Exception) {
+                                                            runwayStatus = error.message ?: "Could not import the generated video into the project."
+                                                        } finally {
+                                                            runwayBusy = false
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            enabled = !runwayBusy && activeRunwayJob.status == VideoGenerationStatus.SUCCEEDED &&
+                                                activeRunwayJob.id != runwayImportedJobId && plan.size < 100,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text(if (activeRunwayJob.id == runwayImportedJobId) "✓ Added to project" else "Add generated clip to project timeline") }
                                     }
                                     if (runwayBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
                                     Text(runwayStatus, color = cyan, fontSize = 12.sp)
