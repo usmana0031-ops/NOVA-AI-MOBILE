@@ -20,6 +20,19 @@ class MultiTrackTimelineTest {
         assertEquals(2, timeline.clips.size)
     }
 
+    @Test fun independentVideoOverlayTracksCanOverlapTheMainVideo() {
+        val main = video()
+        val topOverlay = TimelineClip("overlay-top", TimelineTrack.VIDEO_OVERLAY_1,
+            "content://media/overlay-top", 2_000L, 0L, 5_000L)
+        val bottomOverlay = TimelineClip("overlay-bottom", TimelineTrack.VIDEO_OVERLAY_2,
+            "content://media/overlay-bottom", 3_000L, 1_000L, 4_000L)
+        val timeline = MultiTrackTimeline().add(main).add(topOverlay).add(bottomOverlay)
+        assertEquals(11_000L, timeline.durationMs)
+        assertEquals("overlay-top", timeline.clipsOn(TimelineTrack.VIDEO_OVERLAY_1).single().id)
+        assertEquals("overlay-bottom", timeline.clipsOn(TimelineTrack.VIDEO_OVERLAY_2).single().id)
+        assertEquals(3, timeline.clips.size)
+    }
+
     @Test fun splitPreservesSourceContinuityAndTimelinePosition() {
         val split = MultiTrackTimeline(listOf(video())).split("v1", 6_000L, "v1-right")
         val left = split.clips.first { it.id == "v1" }
