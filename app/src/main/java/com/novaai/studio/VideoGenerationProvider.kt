@@ -13,6 +13,7 @@ internal interface VideoGenerationProvider {
     suspend fun refresh(remoteJobId: String): VideoProviderSnapshot
     suspend fun cancel(remoteJobId: String): VideoProviderSnapshot
     suspend fun download(resultUrl: String): ByteArray
+    suspend fun downloadTo(resultUrl: String, destination: java.io.OutputStream): Long
 }
 
 internal data class VideoGenerationRequest(
