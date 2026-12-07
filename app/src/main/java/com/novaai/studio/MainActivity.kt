@@ -1771,10 +1771,10 @@ private fun NovaAiApp() {
                                             ) { Text("Save MP4") }
                                         }
                                     }
-                                    if (activeRunwayJob.status == VideoGenerationStatus.SUCCEEDED) {
+                                    val completedJob = activeRunwayJob
+                                    if (completedJob != null && completedJob.status == VideoGenerationStatus.SUCCEEDED) {
                                         OutlinedButton(
                                             onClick = {
-                                                val completedJob = runwayJob ?: return@OutlinedButton
                                                 val resultUrl = completedJob.resultUrl ?: return@OutlinedButton
                                                 if (completedJob.id == runwayImportedJobId) {
                                                     runwayStatus = "This generated clip is already in the project."
@@ -1832,10 +1832,10 @@ private fun NovaAiApp() {
                                                     }
                                                 }
                                             },
-                                            enabled = !runwayBusy && activeRunwayJob.status == VideoGenerationStatus.SUCCEEDED &&
-                                                activeRunwayJob.id != runwayImportedJobId && plan.size < 100,
+                                            enabled = !runwayBusy && completedJob.status == VideoGenerationStatus.SUCCEEDED &&
+                                                completedJob.id != runwayImportedJobId && plan.size < 100,
                                             modifier = Modifier.fillMaxWidth()
-                                        ) { Text(if (activeRunwayJob.id == runwayImportedJobId) "✓ Added to project" else "Add generated clip to project timeline") }
+                                        ) { Text(if (completedJob.id == runwayImportedJobId) "✓ Added to project" else "Add generated clip to project timeline") }
                                     }
                                     if (runwayBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = cyan)
                                     Text(runwayStatus, color = cyan, fontSize = 12.sp)
