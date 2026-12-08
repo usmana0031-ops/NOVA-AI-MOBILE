@@ -29,6 +29,12 @@ internal class AgentToolRegistry private constructor(
             arguments.forEach { (key, value) ->
                 require(key.isNotBlank() && value.length <= 24_000) { "Argument '$key' is invalid or too large." }
             }
+            if (policy.id == "save_personal_memory") {
+                val content = arguments["content"].orEmpty().trim()
+                require(content.isNotBlank() && content.length <= PersonalMemoryStore.MAX_ENTRY_CHARS) {
+                    "Memory content must be between 1 and ${PersonalMemoryStore.MAX_ENTRY_CHARS} characters."
+                }
+            }
         }
     }
 
