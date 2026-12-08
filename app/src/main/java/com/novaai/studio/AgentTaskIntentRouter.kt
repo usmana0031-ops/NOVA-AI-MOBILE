@@ -20,6 +20,14 @@ internal object AgentTaskIntentRouter {
         """\b(scene|scenes|storyboard|story studio|kahani ke scenes)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val readIntent = Regex(
+        """\b(read|open|inspect|review|analyze|analyse|summarize|show)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val projectFileTarget = Regex(
+        """\b(project file|file|source code|code file|workspace file|project source)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun allowedToolIds(request: String, registry: AgentToolRegistry): Set<String> {
         if (request.isBlank()) return emptySet()
