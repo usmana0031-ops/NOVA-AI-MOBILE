@@ -924,7 +924,8 @@ private fun NovaAiApp() {
     val restoredAgentRegistry = remember {
         AgentToolRegistry.personalAssistant(
             onCreateScenes = { _, _, _, _ -> "Restored action is review-only until explicitly run again." },
-            onSaveMemory = { "Restored memory action is review-only until explicitly run again." }
+            onSaveMemory = { "Restored memory action is review-only until explicitly run again." },
+            onReadProjectFile = { "Restored file-read action is review-only until explicitly approved again." }
         )
     }
     var agentTaskHistory by remember {
@@ -2951,7 +2952,11 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         val brief = assistantResult.take(24_000)
                                                         val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
                                                         val originalRequest = assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }
-                                                        val registry = AgentToolRegistry.personalAssistant({ _, _, _, _ -> "Awaiting owner approval." }, { "Awaiting owner approval." })
+                                                        val registry = AgentToolRegistry.personalAssistant(
+                                                            onCreateScenes = { _, _, _, _ -> "Awaiting owner approval." },
+                                                            onSaveMemory = { "Awaiting owner approval." },
+                                                            onReadProjectFile = { "Awaiting owner approval." }
+                                                        )
                                                         val allowedToolIds = AgentTaskIntentRouter.allowedToolIds(originalRequest, registry)
                                                         if (allowedToolIds.isEmpty()) {
                                                             assistantStatus = AgentTaskIntentRouter.unsupportedMessage()
@@ -3032,11 +3037,14 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                         )
                                                                         prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
                                                                         "Saved this user-requested preference to NOVA's on-device personal memory."
+                                                                    },
+                                                                    onReadProjectFile = { path ->
+                                                                        ProjectWorkspaceTools.readTextFile(codeLabFiles, path)
                                                                     }
                                                                 )
                                                                 val approved = AgentTaskEngine.approvePlan(
                                                                     proposedPlan,
-                                                                    setOf(AgentPermission.PROJECT_EDIT)
+                                                                    proposedPlan.requiredPermissions
                                                                 )
                                                                 var workingPlan = (approved as? AgentPolicyResult.Allowed)?.plan
                                                                     ?: throw IllegalStateException((approved as AgentPolicyResult.Blocked).reason)
