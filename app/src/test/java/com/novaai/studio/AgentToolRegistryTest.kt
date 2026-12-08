@@ -87,6 +87,25 @@ class AgentToolRegistryTest {
         assertEquals(listOf("app/src/MainActivity.kt"), calls)
     }
 
+
+    @Test fun projectAnalysisUsesReadOnlyPermissionAndOwnerApproval() {
+        val calls = mutableListOf<String>()
+        val tools = AgentToolRegistry.personalAssistant(
+            onCreateScenes = { _, _, _, _ -> "created" },
+            onSaveMemory = { "saved" },
+            onAnalyzeProject = { calls += "analyzed"; "Project audit completed." }
+        )
+        val json = """{"version":1,"steps":[{"id":"audit1","title":"Audit project","tool_id":"analyze_project","arguments":{}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Audit my Android project", "audit-plan", tools)
+        assertEquals(setOf(AgentPermission.LOCAL_READ), plan.requiredPermissions)
+        val approved = AgentTaskEngine.approvePlan(plan, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed
+        assertTrue(AgentTaskEngine.authorizeNextStep(approved.plan) is AgentPolicyResult.Blocked)
+        val sensitive = AgentTaskEngine.approveSensitiveStep(approved.plan, "audit1") as AgentPolicyResult.Allowed
+        val running = AgentTaskEngine.authorizeNextStep(sensitive.plan) as AgentPolicyResult.Allowed
+        assertEquals("Project audit completed.", tools.executeAuthorized(running.plan, "audit1"))
+        assertEquals(listOf("analyzed"), calls)
+    }
+
     @Test fun rejectsInvalidPlanVersionAndExcessSteps() {
         assertTrue(runCatching {
             AgentTaskPlanParser.parse("""{"version":2,"steps":[]}""", "Do work", "p1", registry())
