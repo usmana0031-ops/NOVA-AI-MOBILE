@@ -925,7 +925,8 @@ private fun NovaAiApp() {
         AgentToolRegistry.personalAssistant(
             onCreateScenes = { _, _, _, _ -> "Restored action is review-only until explicitly run again." },
             onSaveMemory = { "Restored memory action is review-only until explicitly run again." },
-            onReadProjectFile = { "Restored file-read action is review-only until explicitly approved again." }
+            onReadProjectFile = { "Restored file-read action is review-only until explicitly approved again." },
+            onAnalyzeProject = { "Restored project-analysis action is review-only until explicitly approved again." }
         )
     }
     var agentTaskHistory by remember {
@@ -2955,7 +2956,8 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         val registry = AgentToolRegistry.personalAssistant(
                                                             onCreateScenes = { _, _, _, _ -> "Awaiting owner approval." },
                                                             onSaveMemory = { "Awaiting owner approval." },
-                                                            onReadProjectFile = { "Awaiting owner approval." }
+                                                            onReadProjectFile = { "Awaiting owner approval." },
+                                                            onAnalyzeProject = { "Awaiting owner approval." }
                                                         )
                                                         val allowedToolIds = AgentTaskIntentRouter.allowedToolIds(originalRequest, registry)
                                                         if (allowedToolIds.isEmpty()) {
@@ -3040,6 +3042,9 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                     },
                                                                     onReadProjectFile = { path ->
                                                                         ProjectWorkspaceTools.readTextFile(codeLabFiles, path)
+                                                                    },
+                                                                    onAnalyzeProject = {
+                                                                        inspectAndroidProject(codeLabFiles).joinToString("\\n")
                                                                     }
                                                                 )
                                                                 val approved = AgentTaskEngine.approvePlan(
