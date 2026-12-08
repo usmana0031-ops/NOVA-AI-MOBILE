@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -3186,7 +3187,12 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                     Divider(color = Color(0xFF344158))
                                                     Text("AI EDIT PREVIEW • NOT APPLIED", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                     Text(preview.summary, color = Color.White, fontSize = 12.sp)
-                                                    Text(ProjectFileChangePreview.previewText(preview), color = cyan, fontSize = 11.sp, maxLines = 24, overflow = TextOverflow.Ellipsis)
+                                                    Text(
+                                                        ProjectFileChangePreview.previewText(preview),
+                                                        color = cyan,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                                                    )
                                                     Button(
                                                         onClick = {
                                                             try {
