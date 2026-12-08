@@ -3258,6 +3258,22 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
     var selectedClipId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedClip = clips.firstOrNull { it.id == selectedClipId }
     val playheadPositionMs = playheadMs.coerceIn(0L, totalDuration)
+    val snapTimeline = remember(clips) {
+        MultiTrackTimeline(clips.map { clip ->
+            TimelineClip(
+                id = clip.id,
+                track = clip.track,
+                sourceUri = clip.uri,
+                timelineStartMs = clip.startMs,
+                sourceStartMs = clip.sourceStartMs,
+                sourceEndMs = clip.sourceEndMs,
+                playbackSpeed = clip.playbackSpeed,
+                gain = clip.gain,
+                fadeInMs = clip.fadeInMs,
+                fadeOutMs = clip.fadeOutMs
+            )
+        })
+    }
     val scrollState = rememberScrollState()
     val timelineScope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -3327,7 +3343,16 @@ private fun AudioClipTimelineOverview(clips: List<AudioLayerClip>, durationMs: L
                                                     change.consume()
                                                     val deltaMs = AudioTimelineScale.pixelsToTimelineDelta(dragAmount.x, virtualWidthPx, totalDuration)
                                                     val proposed = (clip.startMs + deltaMs).coerceIn(0L, totalDuration - 1L)
-                                                    val snapped = AudioTimelineScale.snapTime(proposed, 100L)
+                                                    val otherClips = snapTimeline.copy(
+                                                        clips = snapTimeline.clips.filterNot { it.id == clip.id }
+                                                    )
+                                                    val snapped = TimelineSnap.snap(
+                                                        positionMs = proposed,
+                                                        timeline = otherClips,
+                                                        gridIntervalMs = 100L,
+                                                        thresholdMs = 120L,
+                                                        playheadMs = playheadPositionMs
+                                                    )
                                                     moveClip(clip.id, snapped.coerceIn(0L, totalDuration - 1L))
                                                 }
                                             }
