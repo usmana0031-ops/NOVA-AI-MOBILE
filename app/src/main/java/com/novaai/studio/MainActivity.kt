@@ -924,6 +924,8 @@ private fun NovaAiApp() {
     var sceneReelStatus by rememberSaveable { mutableStateOf("Assign gallery media to scenes, then export a scene reel.") }
     var assistantPrompt by rememberSaveable { mutableStateOf("") }
     var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
+    var personalMemories by remember { mutableStateOf(PersonalMemoryStore.decode(prefs.getString("personal_memories", "[]"))) }
+    var personalMemoryDraft by rememberSaveable { mutableStateOf("") }
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
@@ -2701,6 +2703,57 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                     Text("NOVA PERSONAL AI ASSISTANT", color = cyan, fontWeight = FontWeight.Bold)
                                     Text("Your owner-controlled AI workspace", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                     Text("Ask for help, software designs, complete source-code drafts, debugging guidance, scripts or project plans. This version can generate and save text/code files; it does not yet execute arbitrary programs or control other apps.", color = muted, fontSize = 12.sp)
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101D2D)), shape = RoundedCornerShape(14.dp)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("PERSONAL MEMORY • ON-DEVICE", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text("${personalMemories.size}/${PersonalMemoryStore.MAX_ENTRIES} saved facts or preferences", color = muted, fontSize = 10.sp)
+                                                }
+                                                if (personalMemories.isNotEmpty()) TextButton(onClick = {
+                                                    personalMemories = emptyList()
+                                                    prefs.edit().remove("personal_memories").apply()
+                                                    assistantStatus = "Saved personal context cleared from this device."
+                                                }) { Text("Forget all", color = Color(0xFFFCA5A5), fontSize = 11.sp) }
+                                            }
+                                            Text("Only save information you choose. Saved context is added to future assistant requests; it is not inferred automatically from chats.", color = muted, fontSize = 11.sp)
+                                            OutlinedTextField(
+                                                value = personalMemoryDraft,
+                                                onValueChange = { personalMemoryDraft = it.take(PersonalMemoryStore.MAX_ENTRY_CHARS) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("What should NOVA remember?") },
+                                                placeholder = { Text("Example: I prefer Roman Urdu and free offline-first tools.") },
+                                                minLines = 2
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    try {
+                                                        personalMemories = PersonalMemoryStore.add(
+                                                            personalMemories, personalMemoryDraft,
+                                                            java.util.UUID.randomUUID().toString(), System.currentTimeMillis()
+                                                        )
+                                                        prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                                        personalMemoryDraft = ""
+                                                        assistantStatus = "Personal memory saved on this phone."
+                                                    } catch (e: Exception) {
+                                                        assistantStatus = e.message ?: "Could not save this memory."
+                                                    }
+                                                },
+                                                enabled = personalMemoryDraft.isNotBlank() && personalMemories.size < PersonalMemoryStore.MAX_ENTRIES,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Save personal memory") }
+                                            personalMemories.takeLast(8).asReversed().forEach { memory ->
+                                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                    Text(memory.content, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = {
+                                                        personalMemories = PersonalMemoryStore.remove(personalMemories, memory.id)
+                                                        prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                                        assistantStatus = "Selected personal memory forgotten."
+                                                    }) { Text("Forget", color = Color(0xFFFCA5A5), fontSize = 10.sp) }
+                                                }
+                                            }
+                                        }
+                                    }
                                     OutlinedTextField(value = assistantPrompt, onValueChange = { assistantPrompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("What should NOVA do?") }, placeholder = { Text("Example: Write a complete Kotlin utility app and explain how to build it…") }, minLines = 4)
                                     Button(onClick = {
                                         assistantBusy = true
@@ -2711,7 +2764,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 val userMessage = assistantPrompt.trim()
                                                 val previousHistory = assistantHistory
                                                 val reply = withContext(Dispatchers.IO) {
-                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory)
+                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory, PersonalMemoryStore.context(personalMemories))
                                                 }
                                                 assistantResult = reply
                                                 assistantHistory = (previousHistory + listOf(AssistantMessage("user", userMessage), AssistantMessage("assistant", reply))).takeLast(24)
