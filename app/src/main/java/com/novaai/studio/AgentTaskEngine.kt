@@ -130,9 +130,10 @@ internal object AgentTaskEngine {
         val failed = plan.steps.firstOrNull { it.id == stepId && it.status == AgentStepStatus.FAILED } ?: return AgentPolicyResult.Blocked("No failed step with that id exists.")
         return AgentPolicyResult.Allowed(plan.copy(
             steps = plan.steps.map { if (it.id == failed.id) it.copy(status = AgentStepStatus.WAITING, error = null, result = null) else it },
-            status = AgentPlanStatus.APPROVED,
-            individuallyApprovedSteps = if (failed.tool.requiresFreshOwnerApproval) plan.individuallyApprovedSteps - stepId else plan.individuallyApprovedSteps,
-            audit = plan.audit + AgentAuditEntry(stepId, "STEP_RETRY_REQUESTED", "Step reset; sensitive approval must be renewed if required.")
+            status = AgentPlanStatus.AWAITING_OWNER_APPROVAL,
+            grantedPermissions = emptySet(),
+            individuallyApprovedSteps = emptySet(),
+            audit = plan.audit + AgentAuditEntry(stepId, "STEP_RETRY_REQUESTED", "Step reset. All task permissions and sensitive approvals were cleared; owner must review and approve the retry again.")
         ))
     }
 
