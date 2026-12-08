@@ -40,6 +40,26 @@ internal class AgentToolRegistry private constructor(
 
     fun toolIds(): Set<String> = tools.keys
 
+    /**
+     * Deterministic, read-only description of the actions actually registered in this app.
+     * This is guidance for the model only; AgentTaskPlanParser and executeAuthorized remain
+     * the enforcement boundary.
+     */
+    fun promptCatalog(): String = tools.values
+        .sortedBy { it.policy.id }
+        .joinToString("\\n") { tool ->
+            buildString {
+                append("- ").append(tool.policy.id).append(": ").append(tool.description)
+                append("\\n  Required arguments: ")
+                    .append(tool.requiredArguments.sorted().joinToString().ifBlank { "none" })
+                append("\\n  Optional arguments: ")
+                    .append(tool.optionalArguments.sorted().joinToString().ifBlank { "none" })
+                append("\\n  Required permissions: ")
+                    .append(tool.policy.requiredPermissions.map { it.name }.sorted().joinToString().ifBlank { "none" })
+                append("\\n  Separate owner approval: ").append(tool.policy.requiresFreshOwnerApproval)
+            }
+        }.ifBlank { "No actions are currently registered." }
+
     fun find(toolId: String): RegisteredAgentTool? = tools[toolId]
 
     /** Executes only a step already marked RUNNING by AgentTaskEngine. */
