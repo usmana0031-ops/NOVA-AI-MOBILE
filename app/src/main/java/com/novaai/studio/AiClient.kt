@@ -83,6 +83,78 @@ object AiClient {
     }
 
 
+    /** General, allowlisted task planner for NOVA Personal AI. */
+    fun proposePersonalTask(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        request: String,
+        storyBrief: String,
+        sceneCount: Int,
+        heroName: String,
+        heroDescription: String
+    ): String {
+        require(request.isNotBlank()) { "A task request is required." }
+        require(request.length <= 8_000) { "Task request is too long." }
+        require(sceneCount in 1..60)
+        val endpoint = AiEndpoint.chatCompletions(baseUrl).toString()
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            doOutput = true
+            instanceFollowRedirects = false
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            val system = """
+                You are NOVA Personal AI's task planner. Return ONLY valid JSON.
+                Only these registered tools exist:
+                1) story_to_scenes: create editable local Story Studio scenes.
+                   Required arguments: story, scene_count. Optional: hero_name, hero_description.
+                2) save_personal_memory: save a short user preference/fact to on-device memory.
+                   Required argument: content.
+                Never invent tool ids, shell commands, network actions, purchases, publishing,
+                deletion, installation, or external-app actions. Use save_personal_memory only
+                when the user's request explicitly asks NOVA to remember or save a fact/preference.
+                Use story_to_scenes only when the user explicitly asks to create/build story scenes.
+                If no registered tool clearly matches, return a one-step plan with no unsupported
+                action is not allowed; instead return {"version":1,"steps":[]} and explain nothing
+                else. The local parser will reject empty plans; do not invent a substitute action.
+                Return 1 to 3 ordered steps only when genuinely needed. Each step has id, title,
+                tool_id, and arguments. All argument values must be strings.
+                Required JSON shape: {"version":1,"steps":[{"id":"step_1","title":"...","tool_id":"save_personal_memory","arguments":{"content":"..."}}]}
+            """.trimIndent()
+            val user = buildString {
+                append("USER REQUEST:\n").append(request)
+                if (storyBrief.isNotBlank()) append("\n\nSTORY CONTEXT:\n").append(storyBrief.take(24_000))
+                append("\n\nSCENE COUNT: ").append(sceneCount)
+                append("\nHERO NAME: ").append(heroName.take(80))
+                append("\nHERO DESCRIPTION: ").append(heroDescription.take(1_000))
+            }
+            val body = JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.1)
+                put("messages", org.json.JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", system))
+                    put(JSONObject().put("role", "user").put("content", user))
+                })
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?: throw IllegalStateException("Task planner returned an empty response ($status).")
+            val response = stream.bufferedReader().use { readBoundedText(it, if (status in 200..299) 256 * 1024 else 64 * 1024) }
+            if (status !in 200..299) throw IllegalStateException("Task planner failed ($status): ${response.take(300)}")
+            return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Task planner returned an empty proposal.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** Requests a strict JSON action proposal. The caller must still validate it against the local registry. */
     fun proposeStorySceneTask(
         baseUrl: String,
