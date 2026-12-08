@@ -929,7 +929,13 @@ private fun NovaAiApp() {
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
-    var pendingAgentPlan by remember { mutableStateOf<AgentTaskPlan?>(null) }
+    var pendingAgentPlan by remember { mutableStateOf(AgentTaskPlanStore.decode(prefs.getString("pending_agent_plan", null), AgentToolRegistry.storyStudio { _, _, _, _ -> "Restored plan requires a fresh execution handler." })) }
+    LaunchedEffect(pendingAgentPlan) {
+        val editor = prefs.edit()
+        if (pendingAgentPlan == null) editor.remove("pending_agent_plan")
+        else editor.putString("pending_agent_plan", AgentTaskPlanStore.encode(pendingAgentPlan!!))
+        editor.apply()
+    }
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
