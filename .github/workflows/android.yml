@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3", "nova-ai-audio-crossfade-edge-cases-phase4", "nova-ai-integrated-baseline", "phase1-ai-brain-router-20261208" ]
   pull_request:
-    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3" ]
+    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3", "nova-ai-integrated-baseline" ]
   workflow_dispatch:
 
 permissions:
