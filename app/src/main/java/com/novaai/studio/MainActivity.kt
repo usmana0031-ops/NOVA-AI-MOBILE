@@ -2934,7 +2934,13 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                 pendingAgentPlan = workingPlan
                                                                 assistantStatus = workingPlan.steps.mapNotNull { it.result }.joinToString("\n")
                                                             } catch (e: Exception) {
-                                                                assistantStatus = e.message ?: "Approved action could not be completed."
+                                                                val interruptedPlan = pendingAgentPlan
+                                                                if (interruptedPlan?.steps?.any { it.status == AgentStepStatus.RUNNING } == true) {
+                                                                    val recovered = AgentTaskRecovery.recoverAfterRestart(interruptedPlan)
+                                                                    pendingAgentPlan = recovered
+                                                                    prefs.edit().putString("pending_agent_plan", AgentTaskPlanStore.encode(recovered)).commit()
+                                                                }
+                                                                assistantStatus = e.message ?: "Approved action could not be completed. Check the saved task review before trying again."
                                                             }
                                                         },
                                                         modifier = Modifier.fillMaxWidth()
