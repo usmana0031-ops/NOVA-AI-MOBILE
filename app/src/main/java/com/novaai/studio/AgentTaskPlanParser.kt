@@ -18,10 +18,13 @@ internal object AgentTaskPlanParser {
         response: String,
         originalRequest: String,
         planId: String,
-        registry: AgentToolRegistry
+        registry: AgentToolRegistry,
+        allowedToolIds: Set<String> = registry.toolIds()
     ): AgentTaskProposalResult {
         require(originalRequest.isNotBlank()) { "Original task request cannot be blank." }
         require(planId.isNotBlank()) { "Plan id cannot be blank." }
+        require(allowedToolIds.isNotEmpty()) { "No registered actions were approved by the local intent router." }
+        require(allowedToolIds.all { registry.find(it) != null }) { "Intent router returned an unregistered action." }
         val jsonText = response.trim()
             .removePrefix("```json").removePrefix("```")
             .removeSuffix("```").trim()
@@ -35,7 +38,12 @@ internal object AgentTaskPlanParser {
                 "NOVA does not have an approved action for this request yet. No action was executed."
             )
         }
-        return AgentTaskProposalResult.Ready(parse(response, originalRequest, planId, registry))
+        val plan = parse(response, originalRequest, planId, registry)
+        val unrequested = plan.steps.map { it.tool.id }.filterNot { it in allowedToolIds }.distinct()
+        require(unrequested.isEmpty()) {
+            "NOVA proposed an action that does not match the user's explicit request: ${unrequested.joinToString()}. No action was executed."
+        }
+        return AgentTaskProposalResult.Ready(plan)
     }
     fun parse(
         response: String,
