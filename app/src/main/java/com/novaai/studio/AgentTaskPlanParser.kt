@@ -2,8 +2,39 @@ package com.novaai.studio
 
 import org.json.JSONObject
 
+/** Result of asking NOVA to map a request to the currently registered local actions. */
+internal sealed class AgentTaskProposalResult {
+    data class Ready(val plan: AgentTaskPlan) : AgentTaskProposalResult()
+    data class Unsupported(val reason: String) : AgentTaskProposalResult()
+}
+
 /** Strict parser for model-proposed tasks. Unknown tools and malformed arguments fail closed. */
 internal object AgentTaskPlanParser {
+    /**
+     * Converts a valid empty tool list into a clear unsupported result instead of a parser error.
+     * An empty proposal is never executable and does not create an AgentTaskPlan.
+     */
+    fun parseProposal(
+        response: String,
+        originalRequest: String,
+        planId: String,
+        registry: AgentToolRegistry
+    ): AgentTaskProposalResult {
+        val jsonText = response.trim()
+            .removePrefix("```json").removePrefix("```")
+            .removeSuffix("```").trim()
+        require(jsonText.length in 2..32_000) { "Task planner response is empty or too large." }
+        val root = JSONObject(jsonText)
+        require(root.optInt("version", -1) == 1) { "Unsupported task-plan version." }
+        val steps = root.optJSONArray("steps")
+            ?: throw IllegalArgumentException("Task plan must contain a steps array.")
+        if (steps.length() == 0) {
+            return AgentTaskProposalResult.Unsupported(
+                "NOVA does not have an approved action for this request yet. No action was executed."
+            )
+        }
+        return AgentTaskProposalResult.Ready(parse(response, originalRequest, planId, registry))
+    }
     fun parse(
         response: String,
         originalRequest: String,
