@@ -2844,6 +2844,9 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                     proposedPlan.steps.forEach { step ->
                                                         Text("• ${step.title}", color = Color.White, fontSize = 13.sp)
                                                         Text("Tool: ${step.tool.id} • Permission: ${step.tool.requiredPermissions.joinToString()}", color = muted, fontSize = 10.sp)
+                                                        step.arguments.forEach { (key, value) ->
+                                                            Text("${key}: ${value.take(500)}", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                                                        }
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
                                                         Text("No action runs until you approve. This proposal prepares editable scenes, a character bible, a Voice Studio script and scene-image prompts locally.", color = Color(0xFFFFD166), fontSize = 11.sp)
