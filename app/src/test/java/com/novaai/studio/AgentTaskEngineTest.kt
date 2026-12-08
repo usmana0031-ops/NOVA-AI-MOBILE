@@ -55,7 +55,14 @@ class AgentTaskEngineTest {
         current = (AgentTaskEngine.authorizeNextStep(current) as AgentPolicyResult.Allowed).plan
         current = (AgentTaskEngine.failStep(current, "video", "Provider timeout") as AgentPolicyResult.Allowed).plan
         current = (AgentTaskEngine.retryFailedStep(current, "video") as AgentPolicyResult.Allowed).plan
+        assertEquals(AgentPlanStatus.AWAITING_OWNER_APPROVAL, current.status)
+        assertTrue(current.grantedPermissions.isEmpty())
+        assertTrue(current.individuallyApprovedSteps.isEmpty())
+        assertTrue(current.audit.any { it.event == "STEP_RETRY_REQUESTED" })
         assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Blocked)
+        val reapproved = AgentTaskEngine.approvePlan(current, setOf(AgentPermission.LOCAL_READ, AgentPermission.NETWORK_ACCESS, AgentPermission.PAID_USAGE))
+        assertTrue(reapproved is AgentPolicyResult.Allowed)
+        assertTrue(AgentTaskEngine.authorizeNextStep((reapproved as AgentPolicyResult.Allowed).plan) is AgentPolicyResult.Allowed)
     }
     @Test fun ownerCanCancelAndPendingStepsAreSkipped() {
         val cancelled = AgentTaskEngine.cancel(approvedPlan())
