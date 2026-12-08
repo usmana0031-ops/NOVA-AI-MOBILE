@@ -53,15 +53,21 @@ internal object AgentTaskIntentRouter {
 
     /** Fail closed when a negation is close to an action verb, including Roman Urdu. */
     private fun hasNegatedAction(request: String): Boolean {
-        val words = Regex("[\\p{L}\\p{N}’']+")
-            .findAll(request.lowercase(Locale.ROOT))
-            .map { it.value }
-            .toList()
-        return words.indices.any { index ->
-            words[index] in actionWords &&
-                (maxOf(0, index - 4)..minOf(words.lastIndex, index + 4))
-                    .any { nearby -> words[nearby] in negationWords }
-        }
+        // Evaluate each clause independently: "I dislike X, create a scene" must
+        // not be blocked merely because a negation appears in the previous clause.
+        return request.lowercase(Locale.ROOT)
+            .split(Regex("[.!?;,\\n]+"))
+            .any { clause ->
+                val words = Regex("[\\p{L}\\p{N}’']+")
+                    .findAll(clause)
+                    .map { it.value }
+                    .toList()
+                words.indices.any { index ->
+                    words[index] in actionWords &&
+                        (maxOf(0, index - 4)..index)
+                            .any { nearby -> words[nearby] in negationWords }
+                }
+            }
     }
 
     fun allowedToolIds(request: String, registry: AgentToolRegistry): Set<String> {
