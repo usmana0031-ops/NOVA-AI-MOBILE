@@ -2943,8 +2943,15 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                             Text("Reject proposal", color = Color(0xFFFCA5A5))
                                                         }
                                                     } else {
-                                                        Text("Plan status: ${proposedPlan.status}", color = Color(0xFF86EFAC), fontSize = 12.sp)
-                                                        proposedPlan.audit.takeLast(5).forEach { entry ->
+                                                        Text("Plan status: ${proposedPlan.status}", color = if (proposedPlan.status == AgentPlanStatus.FAILED) Color(0xFFFFB86B) else Color(0xFF86EFAC), fontSize = 12.sp)
+                                                        if (proposedPlan.status == AgentPlanStatus.FAILED) {
+                                                            Text(
+                                                                "An action may have been interrupted. Check Story Studio or Personal Memory for its result before creating another task. NOVA will not automatically repeat it.",
+                                                                color = Color(0xFFFFD166),
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                        proposedPlan.audit.takeLast(8).forEach { entry ->
                                                             Text("${entry.event}: ${entry.detail}", color = muted, fontSize = 10.sp)
                                                         }
                                                     }
