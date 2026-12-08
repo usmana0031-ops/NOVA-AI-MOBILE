@@ -2849,7 +2849,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         }
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
-                                                        Text("No action runs until you approve. This proposal prepares editable scenes, a character bible, a Voice Studio script and scene-image prompts locally.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Text("No action runs until you approve. Review the exact action and every argument above. NOVA currently supports local Story Studio scene creation and saving a memory you explicitly asked it to remember.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                                         Button(
                                                         onClick = {
                                                             try {
