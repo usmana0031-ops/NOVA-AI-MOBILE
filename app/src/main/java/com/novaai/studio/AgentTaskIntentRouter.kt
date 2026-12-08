@@ -34,6 +34,12 @@ internal object AgentTaskIntentRouter {
             ) {
                 add("story_to_scenes")
             }
+            if (readIntent.containsMatchIn(normalized) &&
+                projectFileTarget.containsMatchIn(normalized) &&
+                registry.find("read_project_file") != null
+            ) {
+                add("read_project_file")
+            }
         }
     }
 
