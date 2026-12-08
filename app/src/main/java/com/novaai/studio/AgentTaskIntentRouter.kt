@@ -52,9 +52,9 @@ internal object AgentTaskIntentRouter {
     )
 
     /** Fail closed when a negation is close to an action verb, including Roman Urdu. */
-    private fun hasNegatedAction(request: String): Boolean {
-        // Evaluate each clause independently: "I dislike X, create a scene" must
-        // not be blocked merely because a negation appears in the previous clause.
+    private fun hasNegatedAction(request: String, targetActions: Set<String>): Boolean {
+        // Evaluate each clause and action independently. A negated action must not
+        // cancel a different positive action elsewhere in the same request.
         return request.lowercase(Locale.ROOT)
             .split(Regex("[.!?;,\\n]+"))
             .any { clause ->
@@ -63,7 +63,7 @@ internal object AgentTaskIntentRouter {
                     .map { it.value }
                     .toList()
                 words.indices.any { index ->
-                    words[index] in actionWords &&
+                    words[index] in targetActions &&
                         (maxOf(0, index - 4)..index)
                             .any { nearby -> words[nearby] in negationWords }
                 }
@@ -73,30 +73,33 @@ internal object AgentTaskIntentRouter {
     fun allowedToolIds(request: String, registry: AgentToolRegistry): Set<String> {
         if (request.isBlank()) return emptySet()
         val normalized = request.lowercase(Locale.ROOT)
-        if (hasNegatedAction(normalized)) return emptySet()
         return buildSet {
-            if (memoryIntent.containsMatchIn(normalized) && registry.find("save_personal_memory") != null) {
+            if (memoryIntent.containsMatchIn(normalized) && !hasNegatedAction(normalized, setOf("remember", "save", "store", "yaad", "rakhna", "rakhlo")) && registry.find("save_personal_memory") != null) {
                 add("save_personal_memory")
             }
             if (createIntent.containsMatchIn(normalized) &&
+                !hasNegatedAction(normalized, setOf("create", "make", "build", "generate", "prepare", "banao", "bnao")) &&
                 storyTarget.containsMatchIn(normalized) &&
                 registry.find("story_to_scenes") != null
             ) {
                 add("story_to_scenes")
             }
             if (readIntent.containsMatchIn(normalized) &&
+                !hasNegatedAction(normalized, setOf("read", "open", "inspect", "review", "analyze", "analyse", "summarize", "show")) &&
                 projectFileTarget.containsMatchIn(normalized) &&
                 registry.find("read_project_file") != null
             ) {
                 add("read_project_file")
             }
             if (projectAnalysisIntent.containsMatchIn(normalized) &&
+                !hasNegatedAction(normalized, setOf("analyze", "analyse", "audit", "review", "inspect", "check")) &&
                 projectTarget.containsMatchIn(normalized) &&
                 registry.find("analyze_project") != null
             ) {
                 add("analyze_project")
             }
             if (editIntent.containsMatchIn(normalized) &&
+                !hasNegatedAction(normalized, setOf("edit", "modify", "update", "fix", "change", "refactor", "improve", "theek", "sahi", "tabdeel", "badal")) &&
                 editTarget.containsMatchIn(normalized) &&
                 registry.find("propose_project_file_edit") != null
             ) {
