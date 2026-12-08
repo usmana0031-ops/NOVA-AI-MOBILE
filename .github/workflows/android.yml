@@ -42,7 +42,7 @@ jobs:
           if-no-files-found: error
 
   instrumentation:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 50
     steps:
       - name: Checkout
@@ -63,7 +63,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -wipe-data -camera-back none -camera-front none
           disable-animations: true
           script: gradle --no-daemon :app:connectedDebugAndroidTest
 
