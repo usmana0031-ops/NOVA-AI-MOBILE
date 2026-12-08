@@ -47,7 +47,7 @@ internal class AgentToolRegistry private constructor(
      */
     fun promptCatalog(): String = tools.values
         .sortedBy { it.policy.id }
-        .joinToString("\\n") { tool ->
+        .joinToString("\n") { tool ->
             buildString {
                 append("- ").append(tool.policy.id).append(": ").append(tool.description)
                 append("\\n  Required arguments: ")
