@@ -2950,10 +2950,15 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                     try {
                                                         val brief = assistantResult.take(24_000)
                                                         val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
-                                                        val proposal = withContext(Dispatchers.IO) {
-                                                            AiClient.proposePersonalTask(endpoint, model, apiKey, assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }, brief, requestedScenes, heroName, heroDescription)
-                                                        }
                                                         val registry = AgentToolRegistry.personalAssistant({ _, _, _, _ -> "Awaiting owner approval." }, { "Awaiting owner approval." })
+                                                        val proposal = withContext(Dispatchers.IO) {
+                                                            AiClient.proposePersonalTask(
+                                                                endpoint, model, apiKey,
+                                                                assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" },
+                                                                brief, requestedScenes, heroName, heroDescription,
+                                                                registry.promptCatalog()
+                                                            )
+                                                        }
                                                         when (val result = AgentTaskPlanParser.parseProposal(
                                                             proposal,
                                                             assistantPrompt.ifBlank { "Create Story Studio scenes from NOVA's response" },
