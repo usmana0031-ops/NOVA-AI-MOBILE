@@ -68,6 +68,24 @@ class AgentTaskIntentRouterTest {
     }
 
     @Test
+    fun unrelatedNegatedClauseDoesNotBlockPositiveAction() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "I don't like background music, create a scene",
+            registry()
+        )
+        assertEquals(setOf("story_to_scenes"), allowed)
+    }
+
+    @Test
+    fun negationAfterCommaDoesNotCancelEarlierPositiveAction() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Create a scene, don't save my API key",
+            registry()
+        )
+        assertEquals(setOf("story_to_scenes"), allowed)
+    }
+
+    @Test
     fun unrelatedRequestEnablesNoTools() {
         val allowed = AgentTaskIntentRouter.allowedToolIds(
             "What is the weather today?",
