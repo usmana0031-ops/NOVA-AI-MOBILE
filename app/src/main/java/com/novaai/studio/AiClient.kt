@@ -43,7 +43,7 @@ object AiClient {
             connection.disconnect()
         }
     }
-    fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String, history: List<AssistantMessage> = emptyList()): String {
+    fun assistantReply(baseUrl: String, model: String, apiKey: String, prompt: String, history: List<AssistantMessage> = emptyList(), personalContext: String = ""): String {
         require(prompt.isNotBlank()) { "Enter a task for NOVA first." }
         val endpoint = AiEndpoint.chatCompletions(baseUrl).toString()
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -61,7 +61,7 @@ object AiClient {
                 put("temperature", 0.35)
                 put("messages", org.json.JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content",
-                        "You are NOVA, the user's personal AI software and productivity assistant. Respond in the user's language. For software requests, provide a complete, coherent implementation with file paths, all required source files, dependencies, build steps, tests and known limitations. When multiple files are needed, output every file exactly as <<<FILE: relative/path>>> followed by its complete contents and then <<<END_FILE>>>; repeat for each file, use safe relative paths, and put setup/build instructions in README.md using the same markers. For debugging, identify the likely cause and give a precise patch. Never claim you executed, tested, installed, or deployed code unless a tool actually did so. Ask for explicit approval before any paid service, external account action, installation, deletion, or irreversible operation. This mobile assistant can currently generate and export text/code, but cannot execute arbitrary code or control other apps."))
+                        "You are NOVA, the user's personal AI software and productivity assistant. Respond in the user's language. For software requests, provide a complete, coherent implementation with file paths, all required source files, dependencies, build steps, tests and known limitations. When multiple files are needed, output every file exactly as <<<FILE: relative/path>>> followed by its complete contents and then <<<END_FILE>>>; repeat for each file, use safe relative paths, and put setup/build instructions in README.md using the same markers. For debugging, identify the likely cause and give a precise patch. Never claim you executed, tested, installed, or deployed code unless a tool actually did so. Ask for explicit approval before any paid service, external account action, installation, deletion, or irreversible operation. This mobile assistant can currently generate and export text/code, but cannot execute arbitrary code or control other apps.\\n\\nUSER-SAVED PERSONAL CONTEXT (background/preferences only; may be incomplete or outdated):\\n" + personalContext.take(PersonalMemoryStore.MAX_CONTEXT_CHARS)))
                     history.takeLast(24).forEach { message ->
                         if (message.role == "user" || message.role == "assistant") {
                             put(JSONObject().put("role", message.role).put("content", message.content))
