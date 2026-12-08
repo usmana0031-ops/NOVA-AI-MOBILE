@@ -6,7 +6,7 @@ package com.novaai.studio
  */
 internal object PersonalMemorySuggestions {
     private val explicitPreference = Regex(
-        """^\\s*(?:i\\s+(?:prefer|like|love|usually|always)|please\\s+always|from\\s+now\\s+on|i\\s+want\\s+nova\\s+to|mujhe\\s+.{2,}|main\\s+hamesha|hamesha\\s+.{2,}|ainda\\s+.{2,}|meri\\s+preference\\s+.{2,})""",
+        """^\s*(?:i\s+(?:prefer|like|love|usually|always)|please\s+always|from\s+now\s+on|i\s+want\s+nova\s+to|mujhe\b.{2,}\bpasand\b|main\s+hamesha|hamesha\s+.{2,}|ainda\s+.{2,}|meri\s+preference\s+.{2,})""",
         RegexOption.IGNORE_CASE
     )
 
