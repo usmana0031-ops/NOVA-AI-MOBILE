@@ -928,6 +928,7 @@ private fun NovaAiApp() {
     var personalMemoryDraft by rememberSaveable { mutableStateOf("") }
     var personalMemoryEditingId by rememberSaveable { mutableStateOf<String?>(null) }
     var personalMemorySearch by rememberSaveable { mutableStateOf("") }
+    var personalMemorySuggestions by remember { mutableStateOf(emptyList<String>()) }
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
@@ -2742,6 +2743,47 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 }) { Text("Forget all", color = Color(0xFFFCA5A5), fontSize = 11.sp) }
                                             }
                                             Text("Only save information you choose. Saved context is added to future assistant requests; it is not inferred automatically from chats.", color = muted, fontSize = 11.sp)
+                                            OutlinedButton(
+                                                onClick = {
+                                                    personalMemorySuggestions = PersonalMemorySuggestions.from(
+                                                        assistantHistory, personalMemories
+                                                    )
+                                                    assistantStatus = if (personalMemorySuggestions.isEmpty()) {
+                                                        "No clear preference statements found in recent user messages."
+                                                    } else {
+                                                        "${personalMemorySuggestions.size} possible memory suggestion(s). Review and save only what you approve."
+                                                    }
+                                                },
+                                                enabled = assistantHistory.any { it.role == "user" }
+                                            ) { Text("Find memory suggestions from recent chat") }
+                                            personalMemorySuggestions.forEach { suggestion ->
+                                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17263A))) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth().padding(8.dp),
+                                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                                    ) {
+                                                        Text(suggestion, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                                        TextButton(onClick = {
+                                                            try {
+                                                                personalMemories = PersonalMemoryStore.add(
+                                                                    personalMemories, suggestion,
+                                                                    java.util.UUID.randomUUID().toString(), System.currentTimeMillis()
+                                                                )
+                                                                prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                                                personalMemorySuggestions = personalMemorySuggestions - suggestion
+                                                                assistantStatus = "Approved suggestion saved on this phone."
+                                                            } catch (e: Exception) {
+                                                                assistantStatus = e.message ?: "Could not save this suggestion."
+                                                            }
+                                                        }, enabled = personalMemories.size < PersonalMemoryStore.MAX_ENTRIES) {
+                                                            Text("Save", color = Color(0xFF86EFAC), fontSize = 10.sp)
+                                                        }
+                                                        TextButton(onClick = {
+                                                            personalMemorySuggestions = personalMemorySuggestions - suggestion
+                                                        }) { Text("Dismiss", color = muted, fontSize = 10.sp) }
+                                                    }
+                                                }
+                                            }
                                             OutlinedTextField(
                                                 value = personalMemoryDraft,
                                                 onValueChange = { personalMemoryDraft = it.take(PersonalMemoryStore.MAX_ENTRY_CHARS) },
