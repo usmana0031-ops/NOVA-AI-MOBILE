@@ -117,7 +117,7 @@ object AiClient {
                    Required argument: content.
                 Never invent tool ids, shell commands, network actions, purchases, publishing,
                 deletion, installation, or external-app actions. Use save_personal_memory only
-                when the user's request explicitly asks NOVA to remember or save a fact/preference.
+                when the user's request explicitly asks NOVA to remember or save a fact/preference. Save only the exact fact stated by the user; do not infer or add details from the assistant's reply.
                 Use story_to_scenes only when the user explicitly asks to create/build story scenes.
                 If no registered tool clearly matches, return a one-step plan with no unsupported
                 action is not allowed; instead return {"version":1,"steps":[]} and explain nothing
