@@ -15,8 +15,12 @@ import android.net.Uri
 import java.nio.ByteBuffer
 import java.io.File
 import androidx.media3.common.C
+import androidx.media3.common.OverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Effects
@@ -39,21 +43,43 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private class GainAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
+private class GainAudioProcessor(
+    private val gain: Float,
+    private val envelope: AudioFadeEnvelope,
+    private val timelineOffsetMs: Long = 0L,
+    private val ducking: AudioDuckingEnvelope? = null
+) : BaseAudioProcessor() {
+    private var processedFrames = 0L
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+        return if ((inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
+            inputAudioFormat.sampleRate > 0 && inputAudioFormat.channelCount > 0
+        ) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
     }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val encoding = inputAudioFormat.encoding
-        val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
+        val channels = inputAudioFormat.channelCount
+        val frameBytes = bytesPerSample * channels
         val source = inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        outputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        when (encoding) {
-            C.ENCODING_PCM_16BIT -> while (source.remaining() >= 2) {
-                val sample = source.short.toInt()
-                outputBuffer.putShort((sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+        val outputBuffer = replaceOutputBuffer(source.remaining()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        while (source.remaining() >= frameBytes) {
+            val timeMs = processedFrames * 1000L / inputAudioFormat.sampleRate
+            val timelineTimeMs = timelineOffsetMs + timeMs
+            val frameGain = gain.coerceIn(0f, 2f) * envelope.gainAt(timeMs) *
+                (ducking?.gainAt(timelineTimeMs) ?: 1f)
+            repeat(channels) {
+                when (encoding) {
+                    C.ENCODING_PCM_16BIT -> {
+                        val sample = source.short.toInt()
+                        outputBuffer.putShort((sample * frameGain).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+                    }
+                    C.ENCODING_PCM_FLOAT -> outputBuffer.putFloat((source.float * frameGain).coerceIn(-1f, 1f))
+                }
             }
-            C.ENCODING_PCM_FLOAT -> while (source.remaining() >= 4) outputBuffer.putFloat((source.float * gain).coerceIn(-1f, 1f))
+            processedFrames++
         }
         outputBuffer.flip()
     }
@@ -155,7 +181,7 @@ private class SceneSubtitleOverlay(dialogue: String, durationMs: Long, private v
 
 object VideoEditor {
     @OptIn(UnstableApi::class)
-    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0)) {
+    internal suspend fun trimVideo(context: Context, input: Uri, output: Uri, startMs: Long, endMs: Long, rotationDegrees: Float = 0f, crop: VideoCrop = VideoCrop(0, 0, 0, 0), outputAspectRatio: Float? = null) {
         val range = VideoTrimRange(startMs, endMs)
         val rotation = VideoRotation(rotationDegrees)
         val mime = context.contentResolver.getType(input)?.lowercase()
@@ -171,6 +197,20 @@ object VideoEditor {
             }
         } ?: throw IllegalArgumentException("Could not read the source video duration. Try another video file.")
         range.requireWithinDuration(sourceDurationMs)
+        val effectiveCrop = outputAspectRatio?.let { targetAspect ->
+            val retriever = MediaMetadataRetriever()
+            val dimensions = try {
+                retriever.setDataSource(context, input)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video width.")
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                    ?: throw IllegalArgumentException("Could not read the source video height.")
+                if (rotation.degrees == 90f || rotation.degrees == 270f) height to width else width to height
+            } finally {
+                retriever.release()
+            }
+            VideoCrop.centeredForAspect(dimensions.first, dimensions.second, targetAspect)
+        } ?: crop
 
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(range.startMs)
@@ -181,7 +221,7 @@ object VideoEditor {
             .build()
         val item = EditedMediaItem.Builder(
             MediaItem.Builder().setUri(input).setClippingConfiguration(clipping).build()
-        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(crop.left, crop.right, crop.bottom, crop.top)))).build()
+        ).setEffects(Effects(emptyList(), listOf(rotationEffect, Crop(effectiveCrop.left, effectiveCrop.right, effectiveCrop.bottom, effectiveCrop.top)))).build()
         val sequence = EditedMediaItemSequence.Builder(listOf(item)).build()
         val composition = Composition.Builder(listOf(sequence)).build()
         val tempFile = File.createTempFile("nova_trim_", ".mp4", context.cacheDir)
@@ -229,7 +269,7 @@ object VideoEditor {
     }
 
     @OptIn(UnstableApi::class)
-    suspend fun exportSceneReel(
+    internal suspend fun exportSceneReel(
         context: Context,
         sceneMedia: List<Uri>,
         output: Uri,
@@ -247,9 +287,32 @@ object VideoEditor {
         subtitleBottomPaddingPx: Int = 18,
         musicVolume: Float = 0.22f,
         voiceoverVolume: Float = 1f,
-        exportFrameRate: Int = 30
+        exportFrameRate: Int = 30,
+        sceneClipStartMs: List<Long> = emptyList(),
+        sceneClipEndMs: List<Long?> = emptyList(),
+        musicFadeInSeconds: Float = 1.2f,
+        musicFadeOutSeconds: Float = 2f,
+        voiceFadeInSeconds: Float = 0.15f,
+        voiceFadeOutSeconds: Float = 0.35f,
+        editorTimeline: MultiTrackTimeline? = null,
+        automaticDuckingEnabled: Boolean = true,
+        duckingGain: Float = 0.35f,
+        duckingAttackMs: Long = 120L,
+        duckingReleaseMs: Long = 280L,
+        sceneTimelineStartsMs: List<Long?> = emptyList()
     ) {
         require(sceneMedia.isNotEmpty()) { "Assign gallery media to at least one scene first." }
+        val timelineVideoClips = editorTimeline?.clipsOn(TimelineTrack.VIDEO)
+        if (timelineVideoClips != null) {
+            require(timelineVideoClips.size == sceneMedia.size) {
+                "Editor timeline video clips do not match the selected scene media."
+            }
+            require(timelineVideoClips.all { it.track == TimelineTrack.VIDEO }) {
+                "Editor timeline contains an invalid video track."
+            }
+        }
+        val effectiveSceneStarts = timelineVideoClips?.map { it.sourceStartMs } ?: sceneClipStartMs
+        val effectiveSceneEnds = timelineVideoClips?.map { it.sourceEndMs } ?: sceneClipEndMs
         val frameRate = VideoExportFrameRate.normalize(exportFrameRate)
 
         // Preflight selected sources before creating temporary assets or starting Transformer.
@@ -304,6 +367,19 @@ object VideoEditor {
             return EditedMediaItem.Builder(item).setFrameRate(frameRate).setRemoveAudio(true).build()
         }
         val editedItems = mutableListOf<EditedMediaItem>()
+        var videoCursorMs = if (openingTitle.isNotBlank()) titleDurationSeconds.coerceIn(2, 8) * 1_000L else 0L
+        fun blackGapMedia(durationMs: Long): EditedMediaItem {
+            require(durationMs > 0L) { "Timeline gap must be positive." }
+            val file = File(context.cacheDir, "nova_gap_${System.currentTimeMillis()}_${transitionFiles.size}.png")
+            val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            try {
+                Canvas(bitmap).drawColor(android.graphics.Color.BLACK)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not create a timeline gap frame." } }
+            } finally { bitmap.recycle() }
+            transitionFiles += file
+            val item = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(durationMs).build()
+            return EditedMediaItem.Builder(item).setFrameRate(frameRate).setRemoveAudio(true).build()
+        }
         if (openingTitle.isNotBlank()) editedItems += titleMedia(openingTitle)
         sceneMedia.forEachIndexed { index, uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
@@ -325,17 +401,29 @@ object VideoEditor {
                     retriever.release()
                 }
             }
-            val actualSceneDurationMs = SceneTimeline.resolveSceneDurationMs(
-                isImage = isImage,
-                requestedDurationMs = requestedDurationMs,
-                sourceDurationMs = sourceDurationMs
-            )
+            val clipStartMs = if (isImage) 0L else effectiveSceneStarts.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
+            val requestedClipEndMs = Math.addExact(clipStartMs, requestedDurationMs)
+            val configuredClipEndMs = if (isImage) requestedClipEndMs
+                else effectiveSceneEnds.getOrNull(index) ?: requestedClipEndMs
+            val absoluteClipEndMs = if (isImage) requestedClipEndMs
+                else minOf(configuredClipEndMs, requestedClipEndMs, sourceDurationMs ?: configuredClipEndMs)
+            require(absoluteClipEndMs > clipStartMs) {
+                "Scene ${index + 1} has an empty or out-of-range video clip segment."
+            }
+            val actualSceneDurationMs = if (isImage) requestedDurationMs else absoluteClipEndMs - clipStartMs
+            val requestedTimelineStart = sceneTimelineStartsMs.getOrNull(index) ?: videoCursorMs
+            val safeTimelineStart = maxOf(videoCursorMs, requestedTimelineStart)
+            val placementGapMs = safeTimelineStart - videoCursorMs
+            if (placementGapMs > 0L) {
+                editedItems += blackGapMedia(placementGapMs)
+                videoCursorMs = Math.addExact(videoCursorMs, placementGapMs)
+            }
             val mediaItem = if (isImage) {
                 MediaItem.Builder().setUri(uri).setImageDurationMs(actualSceneDurationMs).build()
             } else {
                 val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(0L)
-                    .setEndPositionMs(actualSceneDurationMs)
+                    .setStartPositionMs(clipStartMs)
+                    .setEndPositionMs(absoluteClipEndMs)
                     .build()
                 MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
             }
@@ -347,6 +435,7 @@ object VideoEditor {
                 sceneBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(subtitleOverlay)))))
             }
             editedItems += sceneBuilder.build()
+            videoCursorMs = Math.addExact(videoCursorMs, actualSceneDurationMs)
             val transition = sceneTransitions.getOrNull(index) ?: "Cut"
             val pauseMs = SceneTimeline.transitionPauseDurationMs(transition)
             if (pauseMs > 0L && index < sceneMedia.lastIndex) {
@@ -363,16 +452,12 @@ object VideoEditor {
                 }
                 val transitionItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(pauseMs).build()
                 editedItems += EditedMediaItem.Builder(transitionItem).setFrameRate(frameRate).setRemoveAudio(true).build()
+                videoCursorMs = Math.addExact(videoCursorMs, pauseMs)
             }
         }
-        if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         val titleDurationMs = titleDurationSeconds.coerceIn(2, 8) * 1000L
-        val timelineDurationMs = SceneTimeline.calculateTotalDurationMs(
-            sceneDurationsMs = sceneTimelineDurationsMs,
-            transitions = sceneTransitions,
-            openingTitleDurationMs = if (openingTitle.isNotBlank()) titleDurationMs else 0L,
-            endingTitleDurationMs = if (endingTitle.isNotBlank()) titleDurationMs else 0L
-        )
+        val timelineDurationMs = Math.addExact(videoCursorMs, if (endingTitle.isNotBlank()) titleDurationMs else 0L)
+        if (endingTitle.isNotBlank()) editedItems += titleMedia(endingTitle)
         require(timelineDurationMs > 0L) { "The scene reel has no usable timeline duration." }
         val audioClip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(0L)
@@ -381,25 +466,149 @@ object VideoEditor {
         val sequences = mutableListOf(
             EditedMediaItemSequence.Builder(editedItems).build()
         )
-        if (backgroundAudio != null) {
+        val overlayClips = editorTimeline?.clips
+            ?.filter { it.track == TimelineTrack.VIDEO_OVERLAY_1 || it.track == TimelineTrack.VIDEO_OVERLAY_2 }
+            ?.sortedWith(compareBy<TimelineClip> { it.track.ordinal }.thenBy { it.timelineStartMs }.thenBy { it.id })
+            .orEmpty()
+        overlayClips.forEachIndexed { index, clip ->
+            val overlayUri = Uri.parse(clip.sourceUri)
+            verifyReadableSource(overlayUri, "Video overlay ${index + 1}", listOf("video/"))
+            val overlayDuration = MediaMetadataRetriever().run {
+                try {
+                    setDataSource(context, overlayUri)
+                    extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } finally {
+                    release()
+                }
+            } ?: throw IllegalArgumentException("Could not read video overlay ${index + 1} duration.")
+            require(clip.sourceEndMs <= overlayDuration) {
+                "Video overlay ${index + 1} source range exceeds the selected file duration."
+            }
+            require(clip.timelineEndMs <= timelineDurationMs) {
+                "Video overlay ${index + 1} extends beyond the project duration."
+            }
+            val overlayRange = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(clip.sourceStartMs)
+                .setEndPositionMs(clip.sourceEndMs)
+                .build()
+            val overlayItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(overlayUri).setClippingConfiguration(overlayRange).build()
+            ).setFrameRate(frameRate).setRemoveAudio(true).build()
+            val sequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
+            if (clip.timelineStartMs > 0L) sequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
+            sequence.addItem(overlayItem)
+            val remainingMs = timelineDurationMs - clip.timelineEndMs
+            if (remainingMs > 0L) sequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            sequences += sequence.build()
+        }
+
+        // Give every timeline audio clip its own sequence. Separate sequences may
+        // overlap, while addGap keeps each clip at its exact timeline position.
+        val audioMixPlan = editorTimeline?.let { AudioMixPlan.fromTimeline(it, timelineDurationMs) }
+        val voiceoverWindows = audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER)
+            ?.map { it.timelineStartMs to it.timelineEndMs }
+            .orEmpty()
+            .ifEmpty { if (audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER).isNullOrEmpty() && voiceoverAudio != null) listOf(0L to timelineDurationMs) else emptyList() }
+        val musicDucking = if (automaticDuckingEnabled) AudioDuckingEnvelope(
+            voiceoverWindows,
+            duckGain = duckingGain.coerceIn(0f, 1f),
+            attackMs = duckingAttackMs.coerceAtLeast(0L),
+            releaseMs = duckingReleaseMs.coerceAtLeast(0L)
+        ) else null
+        audioMixPlan?.clips?.forEachIndexed { index, clip ->
+            val sourceUri = Uri.parse(clip.sourceUri)
+            verifyReadableSource(sourceUri, "Audio clip ${index + 1}", listOf("audio/"))
+            val sourceDurationMs = MediaMetadataRetriever().run {
+                try {
+                    setDataSource(context, sourceUri)
+                    extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } finally {
+                    release()
+                }
+            } ?: throw IllegalArgumentException("Could not read the duration of audio clip ${index + 1}.")
+            val sourceWindow = AudioSourceWindow.resolve(clip, sourceDurationMs, timelineDurationMs)
+            val sourceRange = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(sourceWindow.sourceStartMs)
+                .setEndPositionMs(sourceWindow.sourceEndMs)
+                .build()
+            val speedProvider = object : SpeedProvider {
+                override fun getSpeed(presentationTimeUs: Long): Float = clip.playbackSpeed
+                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+            }
+            @Suppress("DEPRECATION")
+            val speedAudioProcessor = Effects.createExperimentalSpeedChangingEffect(speedProvider).first
+            val envelope = AudioFadeEnvelope(
+                durationMs = clip.durationMs,
+                fadeInMs = clip.fadeInMs.coerceAtMost(clip.durationMs),
+                fadeOutMs = clip.fadeOutMs.coerceAtMost(clip.durationMs)
+            )
+            val audioItem = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(sourceRange).build()
+            ).setRemoveVideo(true)
+                .setEffects(Effects(listOf(speedAudioProcessor, GainAudioProcessor(
+                    clip.gain, envelope, clip.timelineStartMs,
+                    if (clip.track == TimelineTrack.MUSIC) musicDucking else null
+                )), emptyList()))
+                .build()
+
+            val audioSequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
+            if (clip.timelineStartMs > 0L) audioSequence.addGap(Math.multiplyExact(clip.timelineStartMs, 1_000L))
+            audioSequence.addItem(audioItem)
+            val remainingMs = timelineDurationMs - clip.timelineEndMs
+            if (remainingMs > 0L && !sourceWindow.loopToTimelineEnd) {
+                audioSequence.addGap(Math.multiplyExact(remainingMs, 1_000L))
+            }
+            if (sourceWindow.loopToTimelineEnd) audioSequence.setIsLooping(true)
+            sequences += audioSequence.build()
+        }
+
+        // Backwards-compatible single-file fallback for projects without clips
+        // on the corresponding audio timeline track.
+        val hasTimelineMusic = audioMixPlan?.clipsOn(TimelineTrack.MUSIC)?.isNotEmpty() == true
+        val hasTimelineVoiceover = audioMixPlan?.clipsOn(TimelineTrack.VOICEOVER)?.isNotEmpty() == true
+        if (!hasTimelineMusic && backgroundAudio != null) {
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(backgroundAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(musicVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(
+                    musicVolume.coerceIn(0f, 1f),
+                    AudioFadeEnvelope.fromSeconds(timelineDurationMs, musicFadeInSeconds.coerceIn(0f, 8f), musicFadeOutSeconds.coerceIn(0f, 8f)),
+                    0L, musicDucking
+                )), emptyList()))
                 .build()
-            sequences += EditedMediaItemSequence.Builder(listOf(audioItem))
-                .setIsLooping(true)
-                .build()
+            sequences += EditedMediaItemSequence.Builder(listOf(audioItem)).setIsLooping(true).build()
         }
-        if (voiceoverAudio != null) {
+        if (!hasTimelineVoiceover && voiceoverAudio != null) {
             val voiceItem = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(voiceoverAudio).setClippingConfiguration(audioClip).build()
             ).setRemoveVideo(true)
-                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f))), emptyList()))
+                .setEffects(Effects(listOf(GainAudioProcessor(voiceoverVolume.coerceIn(0f, 1f), AudioFadeEnvelope.fromSeconds(timelineDurationMs, voiceFadeInSeconds.coerceIn(0f, 5f), voiceFadeOutSeconds.coerceIn(0f, 5f)))), emptyList()))
                 .build()
             sequences += EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         }
-        val composition = Composition.Builder(sequences).build()
+        val compositionBuilder = Composition.Builder(sequences)
+        if (overlayClips.isNotEmpty()) {
+            compositionBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size =
+                    inputSizes.firstOrNull() ?: Size(1280, 720)
+
+                override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+                    if (inputId == 0) return StaticOverlaySettings.Builder().build()
+                    val clip = overlayClips.getOrNull(inputId - 1)
+                        ?: return StaticOverlaySettings.Builder().build()
+                    val timeMs = presentationTimeUs / 1_000L
+                    val active = timeMs >= clip.timelineStartMs && timeMs < clip.timelineEndMs
+                    val isTopTrack = clip.track == TimelineTrack.VIDEO_OVERLAY_1
+                    return StaticOverlaySettings.Builder()
+                        .setScale(clip.overlayScale, clip.overlayScale)
+                        .setOverlayFrameAnchor(1f, 1f)
+                        .setBackgroundFrameAnchor(clip.overlayAnchorX, clip.overlayAnchorY)
+                        .setAlphaScale(if (active) 1f else 0f)
+                        .build()
+                }
+            })
+        }
+        val composition = compositionBuilder.build()
         val tempFile = File.createTempFile("nova_scene_reel_", ".mp4", context.cacheDir)
         // Media3 expects to create/write the destination itself.
         tempFile.delete()
