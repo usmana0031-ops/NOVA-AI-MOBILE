@@ -3010,7 +3010,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         }
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
-                                                        Text("No action runs until you approve. Review the exact action and every argument above. NOVA currently supports local Story Studio scene creation and saving a memory you explicitly asked it to remember.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Text("No action runs until you approve. Review every action and argument. NOVA can create Story Studio scenes, save explicitly requested memories, read or audit the imported Code Lab workspace, and stage a file-edit preview. Applying an edit always requires a separate tap in Code Lab.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                                         Button(
                                                         onClick = {
                                                             try {
