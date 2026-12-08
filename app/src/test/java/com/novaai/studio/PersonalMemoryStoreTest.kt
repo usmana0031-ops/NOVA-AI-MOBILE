@@ -58,6 +58,32 @@ class PersonalMemoryStoreTest {
         assertEquals(2, PersonalMemoryStore.search(memories, "").size)
     }
 
+    @Test fun ranksMemoriesByNumberOfRelevantTerms() {
+        val memories = listOf(
+            PersonalMemory("a", "Prefers offline-first Android apps", 100L),
+            PersonalMemory("b", "Uses Android phone", 200L),
+            PersonalMemory("c", "Likes cinematic video editing", 300L)
+        )
+        val ranked = PersonalMemoryStore.search(memories, "offline Android")
+        assertEquals(listOf("a", "b"), ranked.map { it.id })
+    }
+
+    @Test fun queryContextPrefersRelevantMemoriesAndBoundsFallback() {
+        val memories = (1..15).map { index ->
+            PersonalMemory(
+                "m$index",
+                if (index == 2) "Prefers offline AI tools" else "General preference $index",
+                index.toLong()
+            )
+        }
+        val relevant = PersonalMemoryStore.context(memories, "offline AI")
+        assertTrue(relevant.contains("Prefers offline AI tools"))
+        assertTrue(!relevant.contains("General preference 15"))
+        val fallback = PersonalMemoryStore.context(memories, "unmatched query terms")
+        assertTrue(fallback.contains("General preference 15"))
+        assertTrue(!fallback.contains("General preference 1"))
+    }
+
     @Test fun ignoresCorruptSerializedData() {
         assertTrue(PersonalMemoryStore.decode("not-json").isEmpty())
     }
