@@ -135,6 +135,9 @@ internal class AgentToolRegistry private constructor(
             onSaveMemory: (content: String) -> String,
             onReadProjectFile: (path: String) -> String = { _ ->
                 throw IllegalStateException("Project reading is not connected to this workspace.")
+            },
+            onAnalyzeProject: () -> String = {
+                throw IllegalStateException("Project analysis is not connected to this workspace.")
             }
         ): AgentToolRegistry = create(
             RegisteredAgentTool(
@@ -183,6 +186,17 @@ internal class AgentToolRegistry private constructor(
                 description = "Read one bounded, non-sensitive text file from the already imported NOVA Code Lab workspace. Read-only; never accesses arbitrary device paths.",
                 requiredArguments = setOf("path"),
                 handler = { args -> onReadProjectFile(args.getValue("path")) }
+            ),
+            RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "analyze_project",
+                    requiredPermissions = setOf(AgentPermission.LOCAL_READ),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Run NOVA's read-only Android project structure and source diagnostics on the imported Code Lab workspace.",
+                requiredArguments = emptySet(),
+                handler = { onAnalyzeProject() }
             )
         )
     }
