@@ -2138,9 +2138,10 @@ private fun NovaAiApp() {
                                                                  var dragDistancePx = 0f
                                                                  detectDragGestures(
                                                                      onDragEnd = {
+                                                                         val dragThresholdPx = size.height * 0.5f
                                                                          val direction = when {
-                                                                             dragDistancePx <= -48f -> -1
-                                                                             dragDistancePx >= 48f -> 1
+                                                                             dragDistancePx <= -dragThresholdPx -> -1
+                                                                             dragDistancePx >= dragThresholdPx -> 1
                                                                              else -> 0
                                                                          }
                                                                          val targetScene = previewScenes.getOrNull(slot.sceneIndex + direction)
