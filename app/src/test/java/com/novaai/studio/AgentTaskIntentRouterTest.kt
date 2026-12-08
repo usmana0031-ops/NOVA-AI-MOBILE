@@ -7,7 +7,8 @@ import org.junit.Test
 class AgentTaskIntentRouterTest {
     private fun registry() = AgentToolRegistry.personalAssistant(
         onCreateScenes = { _, _, _, _ -> "created" },
-        onSaveMemory = { "saved" }
+        onSaveMemory = { "saved" },
+        onReadProjectFile = { "read: $it" }
     )
 
     @Test
@@ -41,6 +42,25 @@ class AgentTaskIntentRouterTest {
     fun unrelatedRequestEnablesNoTools() {
         val allowed = AgentTaskIntentRouter.allowedToolIds(
             "What is the weather today?",
+            registry()
+        )
+        assertTrue(allowed.isEmpty())
+    }
+
+
+    @Test
+    fun explicitProjectFileReadEnablesOnlyReadTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Please read this project file app/src/MainActivity.kt",
+            registry()
+        )
+        assertEquals(setOf("read_project_file"), allowed)
+    }
+
+    @Test
+    fun projectFileMentionWithoutReadIntentDoesNotEnableReadTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "I have a project file",
             registry()
         )
         assertTrue(allowed.isEmpty())
