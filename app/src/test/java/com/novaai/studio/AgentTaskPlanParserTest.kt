@@ -60,7 +60,10 @@ class AgentTaskPlanParserTest {
         assertTrue(catalog.contains("save_personal_memory"))
         assertTrue(catalog.contains("Required arguments: content"))
         assertTrue(!catalog.contains("shell_exec"))
-        assertEquals(2, registry.toolIds().size)
+        assertEquals(
+            setOf("story_to_scenes", "save_personal_memory", "read_project_file", "analyze_project", "propose_project_file_edit"),
+            registry.toolIds()
+        )
     }
 
     @Test
