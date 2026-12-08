@@ -544,23 +544,12 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
 }
 
 data class AssistantMessage(val role: String, val content: String)
-private fun readAssistantHistory(raw: String?): List<AssistantMessage> {
-    if (raw.isNullOrBlank()) return emptyList()
-    return try {
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { i ->
-            val item = array.getJSONObject(i)
-            val role = item.optString("role")
-            val content = item.optString("content")
-            if (role in listOf("user", "assistant") && content.isNotBlank()) AssistantMessage(role, content) else null
-        }.takeLast(24)
-    } catch (_: Exception) { emptyList() }
-}
-private fun writeAssistantHistory(messages: List<AssistantMessage>): String {
-    val array = JSONArray()
-    messages.takeLast(24).forEach { array.put(JSONObject().put("role", it.role).put("content", it.content)) }
-    return array.toString()
-}
+private fun readAssistantHistory(raw: String?): List<AssistantMessage> =
+    AssistantHistoryStore.decode(raw)
+
+private fun writeAssistantHistory(messages: List<AssistantMessage>): String =
+    AssistantHistoryStore.encode(messages)
+
 private data class CharacterProfile(val id: Long, val name: String, val description: String, val imageUri: String? = null)
 private fun readCharacters(raw: String?): List<CharacterProfile> {
     if (raw.isNullOrBlank()) return emptyList()
