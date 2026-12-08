@@ -119,9 +119,9 @@ object AiClient {
                 deletion, installation, or external-app actions. Use save_personal_memory only
                 when the user's request explicitly asks NOVA to remember or save a fact/preference. Save only the exact fact stated by the user; do not infer or add details from the assistant's reply.
                 Use story_to_scenes only when the user explicitly asks to create/build story scenes.
-                If no registered tool clearly matches, return a one-step plan with no unsupported
-                action is not allowed; instead return {"version":1,"steps":[]} and explain nothing
-                else. The local parser will reject empty plans; do not invent a substitute action.
+                If no registered tool clearly matches the user's request, return exactly
+                {"version":1,"steps":[]} to indicate that the request is currently unsupported.
+                Never invent a substitute action or claim that an action was completed.
                 Return 1 to 3 ordered steps only when genuinely needed. Each step has id, title,
                 tool_id, and arguments. All argument values must be strings.
                 Required JSON shape: {"version":1,"steps":[{"id":"step_1","title":"...","tool_id":"save_personal_memory","arguments":{"content":"..."}}]}
