@@ -62,7 +62,10 @@ class AgentTaskEngineTest {
         assertTrue(AgentTaskEngine.authorizeNextStep(current) is AgentPolicyResult.Blocked)
         val reapproved = AgentTaskEngine.approvePlan(current, setOf(AgentPermission.LOCAL_READ, AgentPermission.NETWORK_ACCESS, AgentPermission.PAID_USAGE))
         assertTrue(reapproved is AgentPolicyResult.Allowed)
-        assertTrue(AgentTaskEngine.authorizeNextStep((reapproved as AgentPolicyResult.Allowed).plan) is AgentPolicyResult.Allowed)
+        var reviewedAgain = (reapproved as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.authorizeNextStep(reviewedAgain) is AgentPolicyResult.Blocked)
+        reviewedAgain = (AgentTaskEngine.approveSensitiveStep(reviewedAgain, "video") as AgentPolicyResult.Allowed).plan
+        assertTrue(AgentTaskEngine.authorizeNextStep(reviewedAgain) is AgentPolicyResult.Allowed)
     }
     @Test fun ownerCanCancelAndPendingStepsAreSkipped() {
         val cancelled = AgentTaskEngine.cancel(approvedPlan())
