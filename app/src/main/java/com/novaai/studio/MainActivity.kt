@@ -522,7 +522,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     duplicateTypes.forEach { (type, locations) ->
         report += "WARNING • Duplicate type declaration '" + type + "' found in: " + locations.joinToString() + "."
     }
-    val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
+    val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\n")
     val secretPatterns = listOf(
         Regex("""(?i)\bsk-[A-Za-z0-9_-]{20,}\b"""),
         Regex("""(?i)(api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*["'][^"']{16,}["']""")
