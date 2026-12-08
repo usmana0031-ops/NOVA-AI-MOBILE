@@ -55,6 +55,6 @@ class ProjectWorkspaceToolsTest {
             ".env" to "secret",
             "keystore.jks" to "secret"
         )
-        assertEquals("a/First.kt\\nz/Last.kt", ProjectWorkspaceTools.listFiles(files))
+        assertEquals("a/First.kt\nz/Last.kt", ProjectWorkspaceTools.listFiles(files))
     }
 }
