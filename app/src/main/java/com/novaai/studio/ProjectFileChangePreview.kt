@@ -9,6 +9,7 @@ import java.security.MessageDigest
 internal data class ProjectFileChangePreview(
     val path: String,
     val originalSha256: String,
+    val originalContent: String,
     val proposedContent: String,
     val summary: String
 ) {
@@ -45,6 +46,7 @@ internal data class ProjectFileChangePreview(
             return ProjectFileChangePreview(
                 path = safePath,
                 originalSha256 = sha256(original),
+                originalContent = original,
                 proposedContent = proposedContent,
                 summary = summary.trim()
             )
@@ -67,7 +69,7 @@ internal data class ProjectFileChangePreview(
         }
 
         fun previewText(preview: ProjectFileChangePreview): String =
-            "FILE: ${preview.path}\nCHANGE: ${preview.summary}\n\nPROPOSED CONTENT:\n${preview.proposedContent}"
+            "FILE: ${preview.path}\nCHANGE: ${preview.summary}\n\nCURRENT CONTENT:\n${preview.originalContent}\n\nPROPOSED CONTENT:\n${preview.proposedContent}"
 
         private fun validatePath(raw: String): String {
             val path = raw.trim().replace('\\\\', '/')
