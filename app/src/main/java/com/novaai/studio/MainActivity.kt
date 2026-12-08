@@ -2954,13 +2954,20 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                             AiClient.proposePersonalTask(endpoint, model, apiKey, assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }, brief, requestedScenes, heroName, heroDescription)
                                                         }
                                                         val registry = AgentToolRegistry.personalAssistant({ _, _, _, _ -> "Awaiting owner approval." }, { "Awaiting owner approval." })
-                                                        pendingAgentPlan = AgentTaskPlanParser.parse(
+                                                        when (val result = AgentTaskPlanParser.parseProposal(
                                                             proposal,
                                                             assistantPrompt.ifBlank { "Create Story Studio scenes from NOVA's response" },
                                                             java.util.UUID.randomUUID().toString(),
                                                             registry
-                                                        )
-                                                        assistantStatus = "Action proposal ready. Review the step, then explicitly approve it."
+                                                        )) {
+                                                            is AgentTaskProposalResult.Ready -> {
+                                                                pendingAgentPlan = result.plan
+                                                                assistantStatus = "Action proposal ready. Review the step, then explicitly approve it."
+                                                            }
+                                                            is AgentTaskProposalResult.Unsupported -> {
+                                                                assistantStatus = result.reason
+                                                            }
+                                                        }
                                                     } catch (e: Exception) {
                                                         assistantStatus = e.message ?: "Could not prepare a safe action proposal."
                                                     } finally { assistantBusy = false }
