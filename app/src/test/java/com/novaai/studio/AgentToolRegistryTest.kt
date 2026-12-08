@@ -106,6 +106,29 @@ class AgentToolRegistryTest {
         assertEquals(listOf("analyzed"), calls)
     }
 
+
+    @Test fun projectFileEditActionOnlyStagesPreviewAfterOwnerApproval() {
+        val staged = mutableListOf<String>()
+        val tools = AgentToolRegistry.personalAssistant(
+            onCreateScenes = { _, _, _, _ -> "created" },
+            onSaveMemory = { "saved" },
+            onProposeProjectEdit = { path, content, summary ->
+                staged += "$path|$content|$summary"
+                "Preview created for $path. Not applied."
+            }
+        )
+        val json = """{"version":1,"steps":[{"id":"edit1","title":"Prepare file edit","tool_id":"propose_project_file_edit","arguments":{"path":"app/src/MainActivity.kt","content":"new source","summary":"Fix screen state"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Fix this project file app/src/MainActivity.kt", "edit-plan", tools)
+        assertEquals(setOf(AgentPermission.LOCAL_READ), plan.requiredPermissions)
+        val approved = AgentTaskEngine.approvePlan(plan, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed
+        assertTrue(AgentTaskEngine.authorizeNextStep(approved.plan) is AgentPolicyResult.Blocked)
+        assertTrue(staged.isEmpty())
+        val sensitive = AgentTaskEngine.approveSensitiveStep(approved.plan, "edit1") as AgentPolicyResult.Allowed
+        val running = AgentTaskEngine.authorizeNextStep(sensitive.plan) as AgentPolicyResult.Allowed
+        assertEquals("Preview created for app/src/MainActivity.kt. Not applied.", tools.executeAuthorized(running.plan, "edit1"))
+        assertEquals(listOf("app/src/MainActivity.kt|new source|Fix screen state"), staged)
+    }
+
     @Test fun rejectsInvalidPlanVersionAndExcessSteps() {
         assertTrue(runCatching {
             AgentTaskPlanParser.parse("""{"version":2,"steps":[]}""", "Do work", "p1", registry())
