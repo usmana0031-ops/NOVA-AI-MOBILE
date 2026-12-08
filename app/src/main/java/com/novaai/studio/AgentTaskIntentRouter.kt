@@ -28,6 +28,14 @@ internal object AgentTaskIntentRouter {
         """\b(project file|file|source code|code file|workspace file|project source)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val projectAnalysisIntent = Regex(
+        """\b(analyze|analyse|audit|review|inspect|check)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val projectTarget = Regex(
+        """\b(project|android app|repository|repo|workspace|codebase)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun allowedToolIds(request: String, registry: AgentToolRegistry): Set<String> {
         if (request.isBlank()) return emptySet()
@@ -47,6 +55,12 @@ internal object AgentTaskIntentRouter {
                 registry.find("read_project_file") != null
             ) {
                 add("read_project_file")
+            }
+            if (projectAnalysisIntent.containsMatchIn(normalized) &&
+                projectTarget.containsMatchIn(normalized) &&
+                registry.find("analyze_project") != null
+            ) {
+                add("analyze_project")
             }
         }
     }
