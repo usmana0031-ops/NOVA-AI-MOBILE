@@ -929,7 +929,18 @@ private fun NovaAiApp() {
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
-    var pendingAgentPlan by remember { mutableStateOf(AgentTaskPlanStore.decode(prefs.getString("pending_agent_plan", null), AgentToolRegistry.storyStudio { _, _, _, _ -> "Restored plan requires a fresh execution handler." })) }
+    val restoredAgentRegistry = remember {
+        AgentToolRegistry.personalAssistant(
+            onCreateScenes = { _, _, _, _ -> "Restored action is review-only until explicitly run again." },
+            onSaveMemory = { "Restored memory action is review-only until explicitly run again." }
+        )
+    }
+    var pendingAgentPlan by remember {
+        mutableStateOf(
+            AgentTaskPlanStore.decode(prefs.getString("pending_agent_plan", null), restoredAgentRegistry)
+                ?.let(AgentTaskRecovery::recoverAfterRestart)
+        )
+    }
     LaunchedEffect(pendingAgentPlan) {
         val editor = prefs.edit()
         if (pendingAgentPlan == null) editor.remove("pending_agent_plan")
@@ -2888,19 +2899,37 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                 )
                                                                 var workingPlan = (approved as? AgentPolicyResult.Allowed)?.plan
                                                                     ?: throw IllegalStateException((approved as AgentPolicyResult.Blocked).reason)
+                                                                pendingAgentPlan = workingPlan
+                                                                check(prefs.edit().putString("pending_agent_plan", AgentTaskPlanStore.encode(workingPlan)).commit()) {
+                                                                    "Could not persist the approved task before execution."
+                                                                }
                                                                 proposedPlan.steps.forEach { proposedStep ->
                                                                     if (proposedStep.tool.requiresFreshOwnerApproval) {
                                                                         val sensitive = AgentTaskEngine.approveSensitiveStep(workingPlan, proposedStep.id)
                                                                         workingPlan = (sensitive as? AgentPolicyResult.Allowed)?.plan
                                                                             ?: throw IllegalStateException((sensitive as AgentPolicyResult.Blocked).reason)
+                                                                        pendingAgentPlan = workingPlan
+                                                                        check(prefs.edit().putString("pending_agent_plan", AgentTaskPlanStore.encode(workingPlan)).commit()) {
+                                                                            "Could not persist the owner approval."
+                                                                        }
                                                                     }
                                                                     val authorization = AgentTaskEngine.authorizeNextStep(workingPlan)
                                                                     val runningPlan = (authorization as? AgentPolicyResult.Allowed)?.plan
                                                                         ?: throw IllegalStateException((authorization as AgentPolicyResult.Blocked).reason)
+                                                                    // Commit RUNNING before invoking a side-effecting handler. On process death,
+                                                                    // recovery marks this step interrupted instead of executing it twice.
+                                                                    pendingAgentPlan = runningPlan
+                                                                    check(prefs.edit().putString("pending_agent_plan", AgentTaskPlanStore.encode(runningPlan)).commit()) {
+                                                                        "Could not persist the action state before execution."
+                                                                    }
                                                                     val result = registry.executeAuthorized(runningPlan, proposedStep.id)
                                                                     val completed = AgentTaskEngine.completeStep(runningPlan, proposedStep.id, result)
                                                                     workingPlan = (completed as? AgentPolicyResult.Allowed)?.plan
                                                                         ?: throw IllegalStateException((completed as AgentPolicyResult.Blocked).reason)
+                                                                    pendingAgentPlan = workingPlan
+                                                                    check(prefs.edit().putString("pending_agent_plan", AgentTaskPlanStore.encode(workingPlan)).commit()) {
+                                                                        "Could not persist the completed action."
+                                                                    }
                                                                 }
                                                                 pendingAgentPlan = workingPlan
                                                                 assistantStatus = workingPlan.steps.mapNotNull { it.result }.joinToString("\n")
