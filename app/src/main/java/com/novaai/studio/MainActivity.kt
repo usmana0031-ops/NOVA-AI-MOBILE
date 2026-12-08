@@ -2907,7 +2907,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 val userMessage = assistantPrompt.trim()
                                                 val previousHistory = assistantHistory
                                                 val reply = withContext(Dispatchers.IO) {
-                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory, PersonalMemoryStore.context(personalMemories))
+                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory, PersonalMemoryStore.context(personalMemories, userMessage))
                                                 }
                                                 assistantResult = reply
                                                 assistantHistory = (previousHistory + listOf(AssistantMessage("user", userMessage), AssistantMessage("assistant", reply))).takeLast(24)
