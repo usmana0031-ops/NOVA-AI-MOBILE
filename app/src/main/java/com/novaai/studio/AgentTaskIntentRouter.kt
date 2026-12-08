@@ -45,9 +45,29 @@ internal object AgentTaskIntentRouter {
         RegexOption.IGNORE_CASE
     )
 
+    private val negationWords = setOf("not", "never", "no", "dont", "don't", "mat", "nahi", "nahin", "na")
+    private val actionWords = setOf(
+        "remember", "save", "store", "create", "make", "build", "generate", "prepare",
+        "banao", "bnao", "yaad", "rakhna", "rakhna", "rakhlo"
+    )
+
+    /** Fail closed when a negation is close to an action verb, including Roman Urdu. */
+    private fun hasNegatedAction(request: String): Boolean {
+        val words = Regex("[\\p{L}\\p{N}’']+")
+            .findAll(request.lowercase(Locale.ROOT))
+            .map { it.value }
+            .toList()
+        return words.indices.any { index ->
+            words[index] in actionWords &&
+                (maxOf(0, index - 4)..minOf(words.lastIndex, index + 4))
+                    .any { nearby -> words[nearby] in negationWords }
+        }
+    }
+
     fun allowedToolIds(request: String, registry: AgentToolRegistry): Set<String> {
         if (request.isBlank()) return emptySet()
         val normalized = request.lowercase(Locale.ROOT)
+        if (hasNegatedAction(normalized)) return emptySet()
         return buildSet {
             if (memoryIntent.containsMatchIn(normalized) && registry.find("save_personal_memory") != null) {
                 add("save_personal_memory")
