@@ -35,9 +35,18 @@ internal class AgentToolRegistry private constructor(
                     "Memory content must be between 1 and ${PersonalMemoryStore.MAX_ENTRY_CHARS} characters."
                 }
             }
-            if (policy.id == "read_project_file") {
+            if (policy.id == "read_project_file" || policy.id == "propose_project_file_edit") {
                 require(arguments["path"].orEmpty().isNotBlank() && arguments.getValue("path").length <= 180) {
                     "A valid project-relative file path is required."
+                }
+            }
+            if (policy.id == "propose_project_file_edit") {
+                require(arguments.getValue("content").length <= ProjectFileChangePreview.MAX_CONTENT_CHARS) {
+                    "Proposed content exceeds the safe edit limit."
+                }
+                require(arguments.getValue("summary").isNotBlank() &&
+                    arguments.getValue("summary").length <= ProjectFileChangePreview.MAX_SUMMARY_CHARS) {
+                    "A short change summary is required."
                 }
             }
         }
@@ -138,6 +147,9 @@ internal class AgentToolRegistry private constructor(
             },
             onAnalyzeProject: () -> String = {
                 throw IllegalStateException("Project analysis is not connected to this workspace.")
+            },
+            onProposeProjectEdit: (path: String, content: String, summary: String) -> String = { _, _, _ ->
+                throw IllegalStateException("Project edit preview is not connected to this workspace.")
             }
         ): AgentToolRegistry = create(
             RegisteredAgentTool(
@@ -197,6 +209,19 @@ internal class AgentToolRegistry private constructor(
                 description = "Run NOVA's read-only Android project structure and source diagnostics on the imported Code Lab workspace.",
                 requiredArguments = emptySet(),
                 handler = { onAnalyzeProject() }
+            ),
+            RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "propose_project_file_edit",
+                    requiredPermissions = setOf(AgentPermission.LOCAL_READ),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Prepare a preview-only replacement for one existing safe file in the imported Code Lab workspace. This stages a preview and NEVER applies or saves the edit.",
+                requiredArguments = setOf("path", "content", "summary"),
+                handler = { args ->
+                    onProposeProjectEdit(args.getValue("path"), args.getValue("content"), args.getValue("summary"))
+                }
             )
         )
     }
