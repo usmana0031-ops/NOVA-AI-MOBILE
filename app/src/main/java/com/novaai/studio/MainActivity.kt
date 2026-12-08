@@ -926,6 +926,7 @@ private fun NovaAiApp() {
     var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
     var personalMemories by remember { mutableStateOf(PersonalMemoryStore.decode(prefs.getString("personal_memories", "[]"))) }
     var personalMemoryDraft by rememberSaveable { mutableStateOf("") }
+    var personalMemoryEditingId by rememberSaveable { mutableStateOf<String?>(null) }
     var personalMemorySearch by rememberSaveable { mutableStateOf("") }
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
@@ -2749,23 +2750,35 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 placeholder = { Text("Example: I prefer Roman Urdu and free offline-first tools.") },
                                                 minLines = 2
                                             )
-                                            Button(
-                                                onClick = {
-                                                    try {
-                                                        personalMemories = PersonalMemoryStore.add(
-                                                            personalMemories, personalMemoryDraft,
-                                                            java.util.UUID.randomUUID().toString(), System.currentTimeMillis()
-                                                        )
-                                                        prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    onClick = {
+                                                        try {
+                                                            personalMemories = if (personalMemoryEditingId != null) {
+                                                                PersonalMemoryStore.update(personalMemories, personalMemoryEditingId!!, personalMemoryDraft)
+                                                            } else {
+                                                                PersonalMemoryStore.add(personalMemories, personalMemoryDraft,
+                                                                    java.util.UUID.randomUUID().toString(), System.currentTimeMillis())
+                                                            }
+                                                            prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                                            personalMemoryDraft = ""
+                                                            personalMemoryEditingId = null
+                                                            assistantStatus = "Personal memory saved on this phone."
+                                                        } catch (e: Exception) {
+                                                            assistantStatus = e.message ?: "Could not save this memory."
+                                                        }
+                                                    },
+                                                    enabled = personalMemoryDraft.isNotBlank() &&
+                                                        (personalMemoryEditingId != null || personalMemories.size < PersonalMemoryStore.MAX_ENTRIES),
+                                                    modifier = Modifier.weight(1f)
+                                                ) { Text(if (personalMemoryEditingId != null) "Update memory" else "Save memory") }
+                                                if (personalMemoryEditingId != null) {
+                                                    OutlinedButton(onClick = {
+                                                        personalMemoryEditingId = null
                                                         personalMemoryDraft = ""
-                                                        assistantStatus = "Personal memory saved on this phone."
-                                                    } catch (e: Exception) {
-                                                        assistantStatus = e.message ?: "Could not save this memory."
-                                                    }
-                                                },
-                                                enabled = personalMemoryDraft.isNotBlank() && personalMemories.size < PersonalMemoryStore.MAX_ENTRIES,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) { Text("Save personal memory") }
+                                                    }) { Text("Cancel") }
+                                                }
+                                            }
                                             OutlinedTextField(
                                                 value = personalMemorySearch,
                                                 onValueChange = { personalMemorySearch = it.take(120) },
@@ -2781,7 +2794,16 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                     Text(memory.content, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                                     TextButton(onClick = {
+                                                        personalMemoryEditingId = memory.id
+                                                        personalMemoryDraft = memory.content
+                                                        assistantStatus = "Edit the selected memory, then tap Update memory."
+                                                    }) { Text("Edit", color = cyan, fontSize = 10.sp) }
+                                                    TextButton(onClick = {
                                                         personalMemories = PersonalMemoryStore.remove(personalMemories, memory.id)
+                                                        if (personalMemoryEditingId == memory.id) {
+                                                            personalMemoryEditingId = null
+                                                            personalMemoryDraft = ""
+                                                        }
                                                         prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
                                                         assistantStatus = "Selected personal memory forgotten."
                                                     }) { Text("Forget", color = Color(0xFFFCA5A5), fontSize = 10.sp) }
