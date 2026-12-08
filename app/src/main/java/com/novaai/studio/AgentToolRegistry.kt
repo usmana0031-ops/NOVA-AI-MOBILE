@@ -45,7 +45,10 @@ internal class AgentToolRegistry private constructor(
      * This is guidance for the model only; AgentTaskPlanParser and executeAuthorized remain
      * the enforcement boundary.
      */
-    fun promptCatalog(): String = tools.values
+    fun promptCatalog(allowedToolIds: Set<String> = tools.keys): String {
+        require(allowedToolIds.all { it in tools }) { "The planner catalog requested an unregistered action." }
+        return tools.values
+        .filter { it.policy.id in allowedToolIds }
         .sortedBy { it.policy.id }
         .joinToString("\n") { tool ->
             buildString {
@@ -59,6 +62,7 @@ internal class AgentToolRegistry private constructor(
                 append("\n  Separate owner approval: ").append(tool.policy.requiresFreshOwnerApproval)
             }
         }.ifBlank { "No actions are currently registered." }
+    }
 
     fun find(toolId: String): RegisteredAgentTool? = tools[toolId]
 
