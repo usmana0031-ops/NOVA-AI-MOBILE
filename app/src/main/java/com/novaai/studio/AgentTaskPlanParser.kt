@@ -20,6 +20,8 @@ internal object AgentTaskPlanParser {
         planId: String,
         registry: AgentToolRegistry
     ): AgentTaskProposalResult {
+        require(originalRequest.isNotBlank()) { "Original task request cannot be blank." }
+        require(planId.isNotBlank()) { "Plan id cannot be blank." }
         val jsonText = response.trim()
             .removePrefix("```json").removePrefix("```")
             .removeSuffix("```").trim()
