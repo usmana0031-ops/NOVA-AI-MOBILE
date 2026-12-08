@@ -93,5 +93,48 @@ internal class AgentToolRegistry private constructor(
                     )
                 }
             ))
+
+        /** Owner-approved local tools available to NOVA Personal AI. */
+        fun personalAssistant(
+            onCreateScenes: (story: String, sceneCount: Int, heroName: String, heroDescription: String) -> String,
+            onSaveMemory: (content: String) -> String
+        ): AgentToolRegistry = create(
+            RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "story_to_scenes",
+                    requiredPermissions = setOf(AgentPermission.PROJECT_EDIT),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Create editable local Story Studio scenes from a story brief.",
+                requiredArguments = setOf("story", "scene_count"),
+                optionalArguments = setOf("hero_name", "hero_description"),
+                handler = { args ->
+                    val count = args.getValue("scene_count").toIntOrNull()
+                        ?: throw IllegalArgumentException("scene_count must be a whole number.")
+                    require(count in 1..60) { "scene_count must be between 1 and 60." }
+                    val story = args.getValue("story").trim()
+                    require(story.isNotBlank()) { "Story cannot be blank." }
+                    onCreateScenes(story, count, args["hero_name"].orEmpty().take(80), args["hero_description"].orEmpty().take(1_000))
+                }
+            ),
+            RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "save_personal_memory",
+                    requiredPermissions = setOf(AgentPermission.PROJECT_EDIT),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Save a short user-requested preference or fact to NOVA's on-device personal memory.",
+                requiredArguments = setOf("content"),
+                handler = { args ->
+                    val content = args.getValue("content").trim()
+                    require(content.isNotBlank() && content.length <= PersonalMemoryStore.MAX_ENTRY_CHARS) {
+                        "Memory content must be between 1 and ${PersonalMemoryStore.MAX_ENTRY_CHARS} characters."
+                    }
+                    onSaveMemory(content)
+                }
+            )
+        )
     }
 }
