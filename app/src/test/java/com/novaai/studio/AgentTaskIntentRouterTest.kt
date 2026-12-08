@@ -88,6 +88,16 @@ class AgentTaskIntentRouterTest {
         assertEquals(setOf("propose_project_file_edit"), allowed)
     }
 
+
+    @Test
+    fun romanUrduProjectEditEnablesOnlyPreviewTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Is project file ko theek karo",
+            registry()
+        )
+        assertEquals(setOf("propose_project_file_edit"), allowed)
+    }
+
     @Test
     fun projectFileMentionWithoutEditIntentDoesNotEnablePreviewTool() {
         val allowed = AgentTaskIntentRouter.allowedToolIds(
