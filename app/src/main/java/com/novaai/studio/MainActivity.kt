@@ -2818,9 +2818,9 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         val brief = assistantResult.take(24_000)
                                                         val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
                                                         val proposal = withContext(Dispatchers.IO) {
-                                                            AiClient.proposeStorySceneTask(endpoint, model, apiKey, brief, requestedScenes, heroName, heroDescription)
+                                                            AiClient.proposePersonalTask(endpoint, model, apiKey, assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }, brief, requestedScenes, heroName, heroDescription)
                                                         }
-                                                        val registry = AgentToolRegistry.storyStudio { _, _, _, _ -> "Awaiting owner approval." }
+                                                        val registry = AgentToolRegistry.personalAssistant({ _, _, _, _ -> "Awaiting owner approval." }, { "Awaiting owner approval." })
                                                         pendingAgentPlan = AgentTaskPlanParser.parse(
                                                             proposal,
                                                             assistantPrompt.ifBlank { "Create Story Studio scenes from NOVA's response" },
@@ -2850,49 +2850,63 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         Button(
                                                         onClick = {
                                                             try {
-                                                                val step = proposedPlan.steps.single()
-                                                                val registry = AgentToolRegistry.storyStudio { story, count, plannedHero, plannedDescription ->
-                                                                    val productionPackage = StoryStudioPackageBuilder.build(
-                                                                        story, count, plannedHero, plannedDescription
-                                                                    )
-                                                                    prompt = story
-                                                                    prefs.edit().putString("last_prompt", story).apply()
-                                                                    applySceneEdit(productionPackage.scenes.map { draft ->
-                                                                        ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
-                                                                    })
-                                                                    savedCharacter = productionPackage.characterBible
-                                                                    voiceText = productionPackage.voiceover.text
-                                                                    prefs.edit()
-                                                                        .putString("agent_character_bible", productionPackage.characterBible)
-                                                                        .putString("agent_voiceover_script", productionPackage.voiceover.text)
-                                                                        .putString("agent_scene_image_prompts", JSONArray(productionPackage.sceneImagePrompts).toString())
-                                                                        .apply()
-                                                                    selected = "Story Studio"
-                                                                    "Created ${productionPackage.scenes.size} editable scenes, a reusable character bible, a ${productionPackage.voiceover.wordCount}-word Voice Studio script and ${productionPackage.sceneImagePrompts.size} scene-image prompts. No images, video or paid services were generated or called."
-                                                                }
+                                                                val registry = AgentToolRegistry.personalAssistant(
+                                                                    onCreateScenes = { story, count, plannedHero, plannedDescription ->
+                                                                        val productionPackage = StoryStudioPackageBuilder.build(
+                                                                            story, count, plannedHero, plannedDescription
+                                                                        )
+                                                                        prompt = story
+                                                                        prefs.edit().putString("last_prompt", story).apply()
+                                                                        applySceneEdit(productionPackage.scenes.map { draft ->
+                                                                            ScenePlan(draft.title, draft.visual, draft.action, draft.dialogue)
+                                                                        })
+                                                                        savedCharacter = productionPackage.characterBible
+                                                                        voiceText = productionPackage.voiceover.text
+                                                                        prefs.edit()
+                                                                            .putString("agent_character_bible", productionPackage.characterBible)
+                                                                            .putString("agent_voiceover_script", productionPackage.voiceover.text)
+                                                                            .putString("agent_scene_image_prompts", JSONArray(productionPackage.sceneImagePrompts).toString())
+                                                                            .apply()
+                                                                        selected = "Story Studio"
+                                                                        "Created ${productionPackage.scenes.size} editable scenes, a reusable character bible, a ${productionPackage.voiceover.wordCount}-word Voice Studio script and ${productionPackage.sceneImagePrompts.size} scene-image prompts. No images, video or paid services were generated or called."
+                                                                    },
+                                                                    onSaveMemory = { content ->
+                                                                        personalMemories = PersonalMemoryStore.add(
+                                                                            personalMemories, content,
+                                                                            java.util.UUID.randomUUID().toString(), System.currentTimeMillis()
+                                                                        )
+                                                                        prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
+                                                                        "Saved this user-requested preference to NOVA's on-device personal memory."
+                                                                    }
+                                                                )
                                                                 val approved = AgentTaskEngine.approvePlan(
                                                                     proposedPlan,
                                                                     setOf(AgentPermission.PROJECT_EDIT)
                                                                 )
-                                                                val approvedPlan = (approved as? AgentPolicyResult.Allowed)?.plan
+                                                                var workingPlan = (approved as? AgentPolicyResult.Allowed)?.plan
                                                                     ?: throw IllegalStateException((approved as AgentPolicyResult.Blocked).reason)
-                                                                val sensitive = AgentTaskEngine.approveSensitiveStep(approvedPlan, step.id)
-                                                                val sensitivePlan = (sensitive as? AgentPolicyResult.Allowed)?.plan
-                                                                    ?: throw IllegalStateException((sensitive as AgentPolicyResult.Blocked).reason)
-                                                                val authorization = AgentTaskEngine.authorizeNextStep(sensitivePlan)
-                                                                val runningPlan = (authorization as? AgentPolicyResult.Allowed)?.plan
-                                                                    ?: throw IllegalStateException((authorization as AgentPolicyResult.Blocked).reason)
-                                                                val result = registry.executeAuthorized(runningPlan, step.id)
-                                                                val completed = AgentTaskEngine.completeStep(runningPlan, step.id, result)
-                                                                pendingAgentPlan = (completed as? AgentPolicyResult.Allowed)?.plan
-                                                                    ?: throw IllegalStateException((completed as AgentPolicyResult.Blocked).reason)
-                                                                assistantStatus = result
+                                                                proposedPlan.steps.forEach { proposedStep ->
+                                                                    if (proposedStep.tool.requiresFreshOwnerApproval) {
+                                                                        val sensitive = AgentTaskEngine.approveSensitiveStep(workingPlan, proposedStep.id)
+                                                                        workingPlan = (sensitive as? AgentPolicyResult.Allowed)?.plan
+                                                                            ?: throw IllegalStateException((sensitive as AgentPolicyResult.Blocked).reason)
+                                                                    }
+                                                                    val authorization = AgentTaskEngine.authorizeNextStep(workingPlan)
+                                                                    val runningPlan = (authorization as? AgentPolicyResult.Allowed)?.plan
+                                                                        ?: throw IllegalStateException((authorization as AgentPolicyResult.Blocked).reason)
+                                                                    val result = registry.executeAuthorized(runningPlan, proposedStep.id)
+                                                                    val completed = AgentTaskEngine.completeStep(runningPlan, proposedStep.id, result)
+                                                                    workingPlan = (completed as? AgentPolicyResult.Allowed)?.plan
+                                                                        ?: throw IllegalStateException((completed as AgentPolicyResult.Blocked).reason)
+                                                                }
+                                                                pendingAgentPlan = workingPlan
+                                                                assistantStatus = workingPlan.steps.mapNotNull { it.result }.joinToString("\n")
                                                             } catch (e: Exception) {
                                                                 assistantStatus = e.message ?: "Approved action could not be completed."
                                                             }
                                                         },
                                                         modifier = Modifier.fillMaxWidth()
-                                                    ) { Text("Approve & build story package") }
+                                                    ) { Text("Approve & execute local actions") }
                                                         TextButton(onClick = { pendingAgentPlan = null; assistantStatus = "Action proposal discarded." }) {
                                                             Text("Reject proposal", color = Color(0xFFFCA5A5))
                                                         }
