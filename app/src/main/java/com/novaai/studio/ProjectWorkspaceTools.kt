@@ -37,7 +37,7 @@ internal object ProjectWorkspaceTools {
     }
 
     private fun normalizeAndValidatePath(raw: String): String {
-        val path = raw.trim().replace('\\\\', '/')
+        val path = raw.trim().replace('\\', '/')
         require(path.isNotBlank() && path.length <= 180) { "A valid relative project file path is required." }
         val parts = path.split('/')
         require(!path.startsWith('/') && !path.matches(Regex("^[A-Za-z]:.*")) &&
