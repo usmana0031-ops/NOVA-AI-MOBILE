@@ -2133,12 +2133,36 @@ private fun NovaAiApp() {
                                                      shape = RoundedCornerShape(10.dp)
                                                  ) {
                                                      Row(
-                                                         Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
+                                                         Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp)
+                                                             .pointerInput(scene, slot.sceneIndex, previewScenes.size) {
+                                                                 var dragDistancePx = 0f
+                                                                 detectDragGestures(
+                                                                     onDragEnd = {
+                                                                         val direction = when {
+                                                                             dragDistancePx <= -48f -> -1
+                                                                             dragDistancePx >= 48f -> 1
+                                                                             else -> 0
+                                                                         }
+                                                                         val targetScene = previewScenes.getOrNull(slot.sceneIndex + direction)
+                                                                         val fromIndex = plan.indexOf(scene)
+                                                                         val targetIndex = targetScene?.let(plan::indexOf) ?: -1
+                                                                         if (direction != 0 && fromIndex >= 0 && targetIndex >= 0) {
+                                                                             applySceneEdit(SceneOrder.move(plan, fromIndex, targetIndex))
+                                                                             projectNotice = "Scene reordered on the video track. Timeline positions were recalculated; undo is available."
+                                                                         }
+                                                                         dragDistancePx = 0f
+                                                                     },
+                                                                     onDragCancel = { dragDistancePx = 0f }
+                                                                 ) { change, dragAmount ->
+                                                                     change.consume()
+                                                                     dragDistancePx += dragAmount.y
+                                                                 }
+                                                             },
                                                          horizontalArrangement = Arrangement.SpaceBetween,
                                                          verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                                                      ) {
                                                          Column(Modifier.weight(1f)) {
-                                                             Text("SCENE ${slot.sceneIndex + 1}", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                             Text("SCENE ${slot.sceneIndex + 1} • DRAG HEADER ↑↓ TO REORDER", color = cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                              Text(scene.title.ifBlank { "Untitled scene" }, color = Color.White, fontSize = 12.sp, maxLines = 1)
                                                          }
                                                          Text(
