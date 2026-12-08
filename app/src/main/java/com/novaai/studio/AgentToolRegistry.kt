@@ -35,6 +35,11 @@ internal class AgentToolRegistry private constructor(
                     "Memory content must be between 1 and ${PersonalMemoryStore.MAX_ENTRY_CHARS} characters."
                 }
             }
+            if (policy.id == "read_project_file") {
+                require(arguments["path"].orEmpty().isNotBlank() && arguments.getValue("path").length <= 180) {
+                    "A valid project-relative file path is required."
+                }
+            }
         }
     }
 
@@ -127,7 +132,10 @@ internal class AgentToolRegistry private constructor(
         /** Owner-approved local tools available to NOVA Personal AI. */
         fun personalAssistant(
             onCreateScenes: (story: String, sceneCount: Int, heroName: String, heroDescription: String) -> String,
-            onSaveMemory: (content: String) -> String
+            onSaveMemory: (content: String) -> String,
+            onReadProjectFile: (path: String) -> String = { _ ->
+                throw IllegalStateException("Project reading is not connected to this workspace.")
+            }
         ): AgentToolRegistry = create(
             RegisteredAgentTool(
                 policy = AgentTool(
@@ -164,6 +172,17 @@ internal class AgentToolRegistry private constructor(
                     }
                     onSaveMemory(content)
                 }
+            ),
+            RegisteredAgentTool(
+                policy = AgentTool(
+                    id = "read_project_file",
+                    requiredPermissions = setOf(AgentPermission.LOCAL_READ),
+                    requiresFreshOwnerApproval = true,
+                    reversible = true
+                ),
+                description = "Read one bounded, non-sensitive text file from the already imported NOVA Code Lab workspace. Read-only; never accesses arbitrary device paths.",
+                requiredArguments = setOf("path"),
+                handler = { args -> onReadProjectFile(args.getValue("path")) }
             )
         )
     }
