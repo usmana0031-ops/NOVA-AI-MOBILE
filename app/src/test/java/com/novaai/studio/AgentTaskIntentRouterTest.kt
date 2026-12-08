@@ -41,6 +41,33 @@ class AgentTaskIntentRouterTest {
     }
 
     @Test
+    fun negatedEnglishMemoryRequestEnablesNoTools() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "I don't want you to save my API key",
+            registry()
+        )
+        assertTrue(allowed.isEmpty())
+    }
+
+    @Test
+    fun negatedRomanUrduStoryRequestEnablesNoTools() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Story ke scenes mat banao",
+            registry()
+        )
+        assertTrue(allowed.isEmpty())
+    }
+
+    @Test
+    fun harmlessConstraintDoesNotBlockPositiveStoryIntent() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Create a scene without background music",
+            registry()
+        )
+        assertEquals(setOf("story_to_scenes"), allowed)
+    }
+
+    @Test
     fun unrelatedRequestEnablesNoTools() {
         val allowed = AgentTaskIntentRouter.allowedToolIds(
             "What is the weather today?",
