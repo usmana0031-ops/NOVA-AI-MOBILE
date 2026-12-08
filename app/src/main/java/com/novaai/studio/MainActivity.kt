@@ -926,6 +926,7 @@ private fun NovaAiApp() {
     var assistantHistory by remember { mutableStateOf(readAssistantHistory(prefs.getString("assistant_history", "[]"))) }
     var personalMemories by remember { mutableStateOf(PersonalMemoryStore.decode(prefs.getString("personal_memories", "[]"))) }
     var personalMemoryDraft by rememberSaveable { mutableStateOf("") }
+    var personalMemorySearch by rememberSaveable { mutableStateOf("") }
     var assistantResult by rememberSaveable { mutableStateOf("") }
     var assistantStatus by rememberSaveable { mutableStateOf("NOVA Personal Assistant is ready. Connect your own AI provider to begin.") }
     var assistantBusy by remember { mutableStateOf(false) }
@@ -2759,7 +2760,18 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 enabled = personalMemoryDraft.isNotBlank() && personalMemories.size < PersonalMemoryStore.MAX_ENTRIES,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) { Text("Save personal memory") }
-                                            personalMemories.takeLast(8).asReversed().forEach { memory ->
+                                            OutlinedTextField(
+                                                value = personalMemorySearch,
+                                                onValueChange = { personalMemorySearch = it.take(120) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("Search saved memories") },
+                                                singleLine = true
+                                            )
+                                            val visibleMemories = PersonalMemoryStore.search(personalMemories, personalMemorySearch).asReversed()
+                                            if (visibleMemories.isEmpty()) {
+                                                Text("No matching saved memories.", color = muted, fontSize = 11.sp)
+                                            }
+                                            visibleMemories.forEach { memory ->
                                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                                     Text(memory.content, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                                     TextButton(onClick = {
