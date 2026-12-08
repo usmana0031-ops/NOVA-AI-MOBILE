@@ -3051,6 +3051,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                     onProposeProjectEdit = { path, content, summary ->
                                                                         val preview = ProjectFileChangePreview.prepare(codeLabFiles, path, content, summary)
                                                                         pendingProjectFileChange = preview
+                                                                        codeLabSelectedPath = path
                                                                         "A preview is ready for $path. It has NOT been applied or saved. Open NOVA Code Lab, review the proposed content, then tap Apply this preview to workspace if you approve."
                                                                     }
                                                                 )
