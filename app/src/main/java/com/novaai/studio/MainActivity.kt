@@ -948,6 +948,7 @@ private fun NovaAiApp() {
         editor.apply()
     }
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingProjectFileChange by remember { mutableStateOf<ProjectFileChangePreview?>(null) }
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
     var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -3045,6 +3046,11 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                     },
                                                                     onAnalyzeProject = {
                                                                         inspectAndroidProject(codeLabFiles).joinToString("\\n")
+                                                                    },
+                                                                    onProposeProjectEdit = { path, content, summary ->
+                                                                        val preview = ProjectFileChangePreview.prepare(codeLabFiles, path, content, summary)
+                                                                        pendingProjectFileChange = preview
+                                                                        "A preview is ready for $path. It has NOT been applied or saved. Open NOVA Code Lab, review the proposed content, then tap Apply this preview to workspace if you approve."
                                                                     }
                                                                 )
                                                                 val approved = AgentTaskEngine.approvePlan(
@@ -3163,12 +3169,42 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 Text("EDITING: $codeLabSelectedPath", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                 OutlinedTextField(
                                                     value = codeLabFiles[codeLabSelectedPath] ?: "",
-                                                    onValueChange = { edited -> codeLabFiles = codeLabFiles.toMutableMap().apply { put(codeLabSelectedPath, edited) } },
+                                                    onValueChange = { edited ->
+                                                        codeLabFiles = codeLabFiles.toMutableMap().apply { put(codeLabSelectedPath, edited) }
+                                                        if (pendingProjectFileChange?.path == codeLabSelectedPath) pendingProjectFileChange = null
+                                                    },
                                                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
                                                     label = { Text("Source code / file content") },
                                                     minLines = 10,
                                                     textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Color.White)
                                                 )
+                                            }
+                                            pendingProjectFileChange?.let { preview ->
+                                                if (preview.path == codeLabSelectedPath) {
+                                                    Divider(color = Color(0xFF344158))
+                                                    Text("AI EDIT PREVIEW • NOT APPLIED", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text(preview.summary, color = Color.White, fontSize = 12.sp)
+                                                    Text(ProjectFileChangePreview.previewText(preview), color = cyan, fontSize = 11.sp, maxLines = 24, overflow = TextOverflow.Ellipsis)
+                                                    Button(
+                                                        onClick = {
+                                                            try {
+                                                                codeLabFiles = ProjectFileChangePreview.apply(codeLabFiles, preview)
+                                                                check(prefs.edit().putString("code_lab_files", JSONObject(codeLabFiles).toString()).commit()) {
+                                                                    "Could not save the approved project edit."
+                                                                }
+                                                                pendingProjectFileChange = null
+                                                                codeLabNotice = "Approved edit applied and saved to the local Code Lab workspace."
+                                                            } catch (e: Exception) {
+                                                                codeLabNotice = e.message ?: "Could not apply the preview. Create a fresh preview."
+                                                            }
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) { Text("Apply this preview to workspace") }
+                                                    OutlinedButton(
+                                                        onClick = { pendingProjectFileChange = null; codeLabNotice = "AI edit preview discarded." },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) { Text("Discard preview") }
+                                                }
                                             }
                                             OutlinedButton(onClick = {
                                                 prefs.edit().putString("code_lab_files", JSONObject(codeLabFiles).toString()).apply()
