@@ -25,6 +25,21 @@ class PersonalMemoryStoreTest {
         assertTrue(runCatching { PersonalMemoryStore.add(saved, "Two", "m1", 2L) }.isFailure)
     }
 
+    @Test fun updatesSelectedMemoryWithoutChangingItsIdentityOrCreationTime() {
+        val original = PersonalMemory("a", "Old preference", 123L)
+        val other = PersonalMemory("b", "Another preference", 456L)
+        val updated = PersonalMemoryStore.update(listOf(original, other), "a", "  New   preference ")
+        assertEquals(PersonalMemory("a", "New preference", 123L), updated.first())
+        assertEquals(other, updated.last())
+    }
+
+    @Test fun rejectsDuplicateAndMissingMemoryUpdates() {
+        val memories = listOf(PersonalMemory("a", "First", 1L), PersonalMemory("b", "Second", 2L))
+        assertTrue(runCatching { PersonalMemoryStore.update(memories, "a", "Second") }.isFailure)
+        assertTrue(runCatching { PersonalMemoryStore.update(memories, "missing", "Third") }.isFailure)
+        assertTrue(runCatching { PersonalMemoryStore.update(memories, "a", "  ") }.isFailure)
+    }
+
     @Test fun removesOnlySelectedMemory() {
         val memories = listOf(PersonalMemory("a", "A", 1L), PersonalMemory("b", "B", 2L))
         assertEquals(listOf(memories.first()), PersonalMemoryStore.remove(memories, "b"))
