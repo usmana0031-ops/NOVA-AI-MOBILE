@@ -96,6 +96,44 @@ The project is complete only when:
 - README build instructions must match the actual CI/tooling setup; no Gradle wrapper is currently tracked.
 
 
+## Verified gap-closure queue — 2026-12-08
+
+This queue is intentionally ordered to close existing partial work before adding unrelated features. A checkbox may be marked complete only after implementation and its stated verification.
+
+### A. Existing integration and reliability
+- [ ] Resolve Android emulator instrumentation job stability; retain the successful JVM-test and debug-APK jobs as separate gates.
+- [ ] Expand instrumentation beyond launch smoke coverage to navigation, media permission/import, and critical screen state.
+- [ ] Reconcile this roadmap, README, and in-app labels against source behavior; do not describe model-only capabilities as shipped UI.
+- [ ] Add a reproducible Gradle Wrapper or document and validate the exact supported local build path.
+
+### B. Editor workflow completion
+- [ ] Complete true clip-level video timeline placement, drag/reorder, trim handles, split-at-playhead, snapping, and safe clip bounds.
+- [ ] Integrate timeline model/history with the actual editing state, or remove unused duplicate abstractions where an equivalent scene/audio history is authoritative.
+- [ ] Replace black pause-frame placeholders for named transitions with real rendered transitions; until then label them as pauses, not transitions.
+- [ ] Ensure preview timing and export timing use the same project timeline and effects.
+- [ ] Add export progress, cancellation, temporary-file cleanup, output validation, and failure recovery tests.
+- [ ] Verify mixed video/image/audio output on emulator and Motorola Edge Plus.
+
+### C. AI and agent workflow completion
+- [ ] Verify image-generation UI end-to-end with mocked provider tests, bounded responses, timeout/cancellation, and truthful capability errors.
+- [ ] Verify Runway submission/status/cancel/download with mocked HTTP tests; live generation remains opt-in and may incur charges.
+- [ ] Add capability discovery for configured providers; do not assume a chat endpoint supports image or video.
+- [ ] Connect additional local agent tools only when each tool has real behavior, scoped permissions, tests, and owner approval.
+- [ ] Persist task history and safely recover/cancel interrupted tasks.
+- [ ] Clearly mark unsupported manga generation, cross-app control, remote builds, and general autonomous execution as unavailable.
+
+### D. Workspace, privacy, and release acceptance
+- [ ] Complete backup/restore round-trip and interrupted-restore tests with media integrity checks.
+- [ ] Verify credentials never enter workspace archives, logs, or exported text bundles.
+- [ ] Add lint/static analysis and a supported Android emulator/API test matrix.
+- [ ] Complete owner-controlled signed release setup and install/upgrade verification.
+- [ ] Perform target-device Motorola Edge Plus permission, offline, playback, editing, backup, and export checks.
+
+### Current verified checkpoint
+- Commit `3f9f0a8235ded9df19269a7a41e5ada19ecf3873`: audio clip dragging now uses the shared grid/playhead/clip-boundary snapping model.
+- CI run `48003185596`: JVM unit tests and debug APK build passed; APK artifact uploaded. Emulator instrumentation was still running at the time of this checkpoint and is not counted as passed.
+- PR #5 remains open and unmerged. No Motorola device test or live paid-provider generation is claimed.
+
 ## Personal AI action execution — initial milestone
 
 - [x] Strict JSON task-plan parser with version, step-count, identifier, argument, and size validation
