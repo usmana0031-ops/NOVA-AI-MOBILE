@@ -8,7 +8,8 @@ class AgentTaskIntentRouterTest {
     private fun registry() = AgentToolRegistry.personalAssistant(
         onCreateScenes = { _, _, _, _ -> "created" },
         onSaveMemory = { "saved" },
-        onReadProjectFile = { "read: $it" }
+        onReadProjectFile = { "read: $it" },
+        onAnalyzeProject = { "project report" }
     )
 
     @Test
@@ -64,6 +65,16 @@ class AgentTaskIntentRouterTest {
             registry()
         )
         assertTrue(allowed.isEmpty())
+    }
+
+
+    @Test
+    fun explicitProjectAuditEnablesOnlyProjectAnalysisTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Please audit my Android app",
+            registry()
+        )
+        assertEquals(setOf("analyze_project"), allowed)
     }
 
     @Test
