@@ -1,0 +1,57 @@
+package com.novaai.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentTaskIntentRouterTest {
+    private fun registry() = AgentToolRegistry.personalAssistant(
+        onCreateScenes = { _, _, _, _ -> "created" },
+        onSaveMemory = { "saved" }
+    )
+
+    @Test
+    fun onlyExplicitMemoryRequestsEnableMemoryTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Please remember that I prefer offline-first apps",
+            registry()
+        )
+        assertEquals(setOf("save_personal_memory"), allowed)
+    }
+
+    @Test
+    fun romanUrduMemoryRequestIsRecognized() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Meri preference yaad rakhna ke apps offline hon",
+            registry()
+        )
+        assertEquals(setOf("save_personal_memory"), allowed)
+    }
+
+    @Test
+    fun explicitStorySceneRequestEnablesOnlyStoryTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Story ke scenes banao",
+            registry()
+        )
+        assertEquals(setOf("story_to_scenes"), allowed)
+    }
+
+    @Test
+    fun unrelatedRequestEnablesNoTools() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "What is the weather today?",
+            registry()
+        )
+        assertTrue(allowed.isEmpty())
+    }
+
+    @Test
+    fun requestCanExplicitlyAskForBothSupportedActions() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Remember my preference and create story scenes",
+            registry()
+        )
+        assertEquals(setOf("save_personal_memory", "story_to_scenes"), allowed)
+    }
+}
