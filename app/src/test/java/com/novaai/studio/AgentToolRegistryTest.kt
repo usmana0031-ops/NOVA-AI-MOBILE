@@ -68,6 +68,25 @@ class AgentToolRegistryTest {
         assertEquals(listOf("Hi|2|Mira|"), calls)
     }
 
+
+    @Test fun projectFileReadRequiresLocalReadPermissionAndFreshOwnerApproval() {
+        val calls = mutableListOf<String>()
+        val tools = AgentToolRegistry.personalAssistant(
+            onCreateScenes = { _, _, _, _ -> "created" },
+            onSaveMemory = { "saved" },
+            onReadProjectFile = { path -> calls += path; "read $path" }
+        )
+        val json = """{"version":1,"steps":[{"id":"read1","title":"Read source","tool_id":"read_project_file","arguments":{"path":"app/src/MainActivity.kt"}}]}"""
+        val plan = AgentTaskPlanParser.parse(json, "Read project file app/src/MainActivity.kt", "read-plan", tools)
+        assertEquals(setOf(AgentPermission.LOCAL_READ), plan.requiredPermissions)
+        val approved = AgentTaskEngine.approvePlan(plan, setOf(AgentPermission.LOCAL_READ)) as AgentPolicyResult.Allowed
+        assertTrue(AgentTaskEngine.authorizeNextStep(approved.plan) is AgentPolicyResult.Blocked)
+        val sensitive = AgentTaskEngine.approveSensitiveStep(approved.plan, "read1") as AgentPolicyResult.Allowed
+        val running = AgentTaskEngine.authorizeNextStep(sensitive.plan) as AgentPolicyResult.Allowed
+        assertEquals("read app/src/MainActivity.kt", tools.executeAuthorized(running.plan, "read1"))
+        assertEquals(listOf("app/src/MainActivity.kt"), calls)
+    }
+
     @Test fun rejectsInvalidPlanVersionAndExcessSteps() {
         assertTrue(runCatching {
             AgentTaskPlanParser.parse("""{"version":2,"steps":[]}""", "Do work", "p1", registry())
