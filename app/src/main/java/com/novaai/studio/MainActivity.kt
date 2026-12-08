@@ -936,6 +936,9 @@ private fun NovaAiApp() {
             onSaveMemory = { "Restored memory action is review-only until explicitly run again." }
         )
     }
+    var agentTaskHistory by remember {
+        mutableStateOf(AgentTaskHistoryStore.decode(prefs.getString("agent_task_history", "[]"), restoredAgentRegistry))
+    }
     var pendingAgentPlan by remember {
         mutableStateOf(
             AgentTaskPlanStore.decode(prefs.getString("pending_agent_plan", null), restoredAgentRegistry)
@@ -943,9 +946,12 @@ private fun NovaAiApp() {
         )
     }
     LaunchedEffect(pendingAgentPlan) {
-        val editor = prefs.edit()
-        if (pendingAgentPlan == null) editor.remove("pending_agent_plan")
-        else editor.putString("pending_agent_plan", AgentTaskPlanStore.encode(pendingAgentPlan!!))
+        val currentPlan = pendingAgentPlan
+        val updatedHistory = if (currentPlan != null) AgentTaskHistoryStore.upsert(agentTaskHistory, currentPlan) else agentTaskHistory
+        agentTaskHistory = updatedHistory
+        val editor = prefs.edit().putString("agent_task_history", AgentTaskHistoryStore.encode(updatedHistory))
+        if (currentPlan == null) editor.remove("pending_agent_plan")
+        else editor.putString("pending_agent_plan", AgentTaskPlanStore.encode(currentPlan))
         editor.apply()
     }
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -2782,6 +2788,57 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 }
                                             }
                                         }
+                                    }
+                                    if (agentTaskHistory.isNotEmpty()) {
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101D2D)), shape = RoundedCornerShape(14.dp)) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text("PERSONAL AI • TASK HISTORY", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        Text("${agentTaskHistory.size}/${AgentTaskHistoryStore.MAX_TASKS} recent task snapshots saved on this phone", color = muted, fontSize = 10.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        agentTaskHistory = emptyList()
+                                                        prefs.edit().remove("agent_task_history").apply()
+                                                        assistantStatus = "Personal AI task history cleared from this device."
+                                                    }) { Text("Clear", color = Color(0xFFFCA5A5), fontSize = 11.sp) }
+                                                }
+                                                agentTaskHistory.asReversed().forEach { savedTask ->
+                                                    Column(Modifier.fillMaxWidth().background(Color(0xFF17243A), RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Text(savedTask.request.take(180), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text("${savedTask.status} • ${savedTask.steps.count { it.status == AgentStepStatus.SUCCEEDED }}/${savedTask.steps.size} steps complete", color = muted, fontSize = 10.sp)
+                                                        savedTask.steps.forEach { savedStep ->
+                                                            Text("${savedStep.status}: ${savedStep.title}", color = if (savedStep.status == AgentStepStatus.FAILED) Color(0xFFFFB86B) else muted, fontSize = 10.sp)
+                                                        }
+                                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            OutlinedButton(onClick = {
+                                                                pendingAgentPlan = savedTask
+                                                                assistantPrompt = savedTask.request
+                                                                assistantResult = savedTask.request
+                                                                assistantStatus = "Saved task opened for review. No action has been repeated."
+                                                            }, modifier = Modifier.weight(1f)) { Text("Review") }
+                                                            val failedStep = savedTask.steps.singleOrNull { it.status == AgentStepStatus.FAILED }
+                                                            if (savedTask.status == AgentPlanStatus.FAILED && failedStep != null) {
+                                                                OutlinedButton(onClick = {
+                                                                    val result = AgentTaskEngine.retryFailedStep(savedTask, failedStep.id)
+                                                                    when (result) {
+                                                                        is AgentPolicyResult.Allowed -> {
+                                                                            pendingAgentPlan = result.plan
+                                                                            assistantPrompt = result.plan.request
+                                                                            assistantResult = result.plan.request
+                                                                            assistantStatus = "Retry prepared. All permissions were reset; review and approve the task again before it runs."
+                                                                        }
+                                                                        is AgentPolicyResult.Blocked -> assistantStatus = result.reason
+                                                                    }
+                                                                }, modifier = Modifier.weight(1f)) { Text("Prepare retry") }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text("No saved Personal AI tasks yet. Approved task plans will appear here for review and recovery.", color = muted, fontSize = 11.sp)
                                     }
                                     OutlinedTextField(value = assistantPrompt, onValueChange = { assistantPrompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("What should NOVA do?") }, placeholder = { Text("Example: Write a complete Kotlin utility app and explain how to build it…") }, minLines = 4)
                                     Button(onClick = {
