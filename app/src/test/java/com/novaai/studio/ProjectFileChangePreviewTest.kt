@@ -86,6 +86,9 @@ class ProjectFileChangePreviewTest {
         val text = ProjectFileChangePreview.previewText(preview)
         assertTrue(text.contains("app/src/MainActivity.kt"))
         assertTrue(text.contains("Update main screen"))
+        assertTrue(text.contains("CURRENT CONTENT:"))
+        assertTrue(text.contains("old"))
+        assertTrue(text.contains("PROPOSED CONTENT:"))
         assertTrue(text.contains("new content"))
     }
 }
