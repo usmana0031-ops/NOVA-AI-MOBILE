@@ -62,4 +62,21 @@ class AgentTaskPlanParserTest {
         assertTrue(!catalog.contains("shell_exec"))
         assertEquals(2, registry.toolIds().size)
     }
+
+    @Test
+    fun rejectsActionThatDoesNotMatchLocallyDetectedIntent() {
+        val registry = registry()
+        val result = runCatching {
+            AgentTaskPlanParser.parseProposal(
+                """{"version":1,"steps":[{"id":"create-scenes","title":"Create scenes","tool_id":"story_to_scenes","arguments":{"story":"A short story","scene_count":"4"}}]}""",
+                "Remember my preference for offline-first apps",
+                "mismatched-intent",
+                registry,
+                setOf("save_personal_memory")
+            )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("does not match"))
+    }
 }
