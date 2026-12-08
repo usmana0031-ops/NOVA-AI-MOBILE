@@ -37,6 +37,19 @@ internal object PersonalMemoryStore {
         return (current + PersonalMemory(id, normalized, createdAt)).takeLast(MAX_ENTRIES)
     }
 
+    fun update(current: List<PersonalMemory>, id: String, content: String): List<PersonalMemory> {
+        val normalized = content.trim().replace(Regex("\\s+"), " ")
+        require(normalized.isNotBlank()) { "Write a memory before saving." }
+        require(normalized.length <= MAX_ENTRY_CHARS) { "Memory must be $MAX_ENTRY_CHARS characters or fewer." }
+        require(current.any { it.id == id }) { "Memory no longer exists." }
+        require(current.none { it.id != id && it.content.equals(normalized, ignoreCase = true) }) {
+            "An identical memory is already saved."
+        }
+        return current.map { memory ->
+            if (memory.id == id) memory.copy(content = normalized) else memory
+        }
+    }
+
     fun remove(current: List<PersonalMemory>, id: String): List<PersonalMemory> =
         current.filterNot { it.id == id }
 
