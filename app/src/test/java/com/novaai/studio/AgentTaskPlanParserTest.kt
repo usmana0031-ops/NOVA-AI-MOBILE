@@ -1,0 +1,53 @@
+package com.novaai.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentTaskPlanParserTest {
+    private fun registry() = AgentToolRegistry.personalAssistant(
+        onCreateScenes = { _, _, _, _ -> "created" },
+        onSaveMemory = { "saved" }
+    )
+
+    @Test
+    fun emptyProposalReturnsUnsupportedInsteadOfParserFailure() {
+        val result = AgentTaskPlanParser.parseProposal(
+            """{"version":1,"steps":[]}""",
+            "Open an unrelated external app",
+            "unsupported-plan",
+            registry()
+        )
+
+        assertTrue(result is AgentTaskProposalResult.Unsupported)
+        assertTrue((result as AgentTaskProposalResult.Unsupported).reason.contains("No action was executed"))
+    }
+
+    @Test
+    fun registeredToolProposalReturnsReviewablePlan() {
+        val result = AgentTaskPlanParser.parseProposal(
+            """{"version":1,"steps":[{"id":"create-scenes","title":"Create scenes","tool_id":"story_to_scenes","arguments":{"story":"A short original story","scene_count":"8"}}]}""",
+            "Create story scenes",
+            "supported-plan",
+            registry()
+        )
+
+        assertTrue(result is AgentTaskProposalResult.Ready)
+        assertEquals("story_to_scenes", (result as AgentTaskProposalResult.Ready).plan.steps.single().tool.id)
+    }
+
+    @Test
+    fun unknownToolStillFailsClosed() {
+        val result = runCatching {
+            AgentTaskPlanParser.parseProposal(
+                """{"version":1,"steps":[{"id":"bad","title":"Run command","tool_id":"shell_exec","arguments":{}}]}""",
+                "Run a shell command",
+                "unknown-tool-plan",
+                registry()
+            )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("unavailable action"))
+    }
+}
