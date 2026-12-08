@@ -25,6 +25,13 @@ internal object AgentTaskRecovery {
         }
 
         // Fresh approvals are process-scoped. Require them again after a restart.
+        if (plan.status == AgentPlanStatus.APPROVED) {
+            return plan.copy(
+                status = AgentPlanStatus.AWAITING_OWNER_APPROVAL,
+                individuallyApprovedSteps = emptySet(),
+                audit = plan.audit + AgentAuditEntry(null, "OWNER_APPROVALS_RESET", "Task approval expired after app restart. Review the saved action and approve it again to continue.")
+            )
+        }
         if (plan.individuallyApprovedSteps.isNotEmpty() &&
             plan.status !in setOf(AgentPlanStatus.COMPLETED, AgentPlanStatus.CANCELLED, AgentPlanStatus.FAILED)
         ) {
