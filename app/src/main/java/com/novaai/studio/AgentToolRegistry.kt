@@ -50,13 +50,13 @@ internal class AgentToolRegistry private constructor(
         .joinToString("\n") { tool ->
             buildString {
                 append("- ").append(tool.policy.id).append(": ").append(tool.description)
-                append("\\n  Required arguments: ")
+                append("\n  Required arguments: ")
                     .append(tool.requiredArguments.sorted().joinToString().ifBlank { "none" })
-                append("\\n  Optional arguments: ")
+                append("\n  Optional arguments: ")
                     .append(tool.optionalArguments.sorted().joinToString().ifBlank { "none" })
-                append("\\n  Required permissions: ")
+                append("\n  Required permissions: ")
                     .append(tool.policy.requiredPermissions.map { it.name }.sorted().joinToString().ifBlank { "none" })
-                append("\\n  Separate owner approval: ").append(tool.policy.requiresFreshOwnerApproval)
+                append("\n  Separate owner approval: ").append(tool.policy.requiresFreshOwnerApproval)
             }
         }.ifBlank { "No actions are currently registered." }
 
