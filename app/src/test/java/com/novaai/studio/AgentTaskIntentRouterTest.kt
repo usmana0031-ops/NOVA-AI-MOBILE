@@ -9,7 +9,8 @@ class AgentTaskIntentRouterTest {
         onCreateScenes = { _, _, _, _ -> "created" },
         onSaveMemory = { "saved" },
         onReadProjectFile = { "read: $it" },
-        onAnalyzeProject = { "project report" }
+        onAnalyzeProject = { "project report" },
+        onProposeProjectEdit = { path, _, _ -> "preview: $path" }
     )
 
     @Test
@@ -75,6 +76,25 @@ class AgentTaskIntentRouterTest {
             registry()
         )
         assertEquals(setOf("analyze_project"), allowed)
+    }
+
+
+    @Test
+    fun explicitProjectFileEditEnablesOnlyPreviewTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Please fix this project file app/src/MainActivity.kt",
+            registry()
+        )
+        assertEquals(setOf("propose_project_file_edit"), allowed)
+    }
+
+    @Test
+    fun projectFileMentionWithoutEditIntentDoesNotEnablePreviewTool() {
+        val allowed = AgentTaskIntentRouter.allowedToolIds(
+            "Here is my project file app/src/MainActivity.kt",
+            registry()
+        )
+        assertTrue("propose_project_file_edit" !in allowed)
     }
 
     @Test
