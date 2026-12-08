@@ -50,4 +50,16 @@ class AgentTaskPlanParserTest {
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("unavailable action"))
     }
+
+    @Test
+    fun plannerCatalogContainsOnlyRegisteredToolsAndTheirArgumentContracts() {
+        val registry = registry()
+        val catalog = registry.promptCatalog()
+
+        assertTrue(catalog.contains("story_to_scenes"))
+        assertTrue(catalog.contains("save_personal_memory"))
+        assertTrue(catalog.contains("Required arguments: content"))
+        assertTrue(!catalog.contains("shell_exec"))
+        assertEquals(2, registry.toolIds().size)
+    }
 }
