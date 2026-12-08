@@ -37,11 +37,11 @@ internal object AgentTaskIntentRouter {
         RegexOption.IGNORE_CASE
     )
     private val editIntent = Regex(
-        """\b(edit|modify|update|fix|change|refactor|improve)\b""",
+        """\b(edit|modify|update|fix|change|refactor|improve|theek karo|sahi karo|tabdeel karo|badal do|edit kar do|update kar do)\b""",
         RegexOption.IGNORE_CASE
     )
     private val editTarget = Regex(
-        """\b(project file|file|source code|code file|workspace file)\b""",
+        """\b(project file|project ki file|file|source code|code file|workspace file)\b""",
         RegexOption.IGNORE_CASE
     )
 
