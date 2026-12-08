@@ -40,10 +40,10 @@ class AgentTaskRecoveryTest {
 
         val recovered = AgentTaskRecovery.recoverAfterRestart(separatelyApproved.plan)
 
-        assertEquals(AgentPlanStatus.APPROVED, recovered.status)
+        assertEquals(AgentPlanStatus.AWAITING_OWNER_APPROVAL, recovered.status)
         assertEquals(AgentStepStatus.WAITING, recovered.steps.single().status)
         assertTrue(recovered.individuallyApprovedSteps.isEmpty())
-        assertTrue(recovered.audit.any { it.event == "OWNER_APPROVALS_RESET" })
+        assertTrue(recovered.audit.any { it.event == "OWNER_APPROVALS_RESET" })\n        assertTrue(recovered.audit.last().detail.contains("approve it again"))
     }
 
     @Test fun completedPlanIsNotChangedByRecovery() {
