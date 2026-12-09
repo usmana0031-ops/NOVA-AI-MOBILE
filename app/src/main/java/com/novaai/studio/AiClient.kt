@@ -236,10 +236,7 @@ object AiClient {
             val data = JSONObject(response).optJSONArray("data")
                 ?: throw IllegalStateException("Provider did not return a compatible model list.")
             val ids = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }
-            if (ids.isEmpty()) throw IllegalStateException("No models were returned by this provider.")
-            if (!autoSelect) return ids.first()
-            val preferred = listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1", "gpt-4")
-            return preferred.firstNotNullOfOrNull { choice -> ids.firstOrNull { it.equals(choice, ignoreCase = true) || it.endsWith("/$choice", ignoreCase = true) } } ?: ids.first()
+            return ModelSelectionPolicy.select(ids, autoSelect)
         } finally {
             connection.disconnect()
         }
