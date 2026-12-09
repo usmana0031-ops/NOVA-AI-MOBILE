@@ -2,9 +2,9 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3", "nova-ai-audio-crossfade-edge-cases-phase4", "nova-ai-integrated-baseline" ]
+    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3", "nova-ai-audio-crossfade-edge-cases-phase4", "nova-ai-integrated-baseline", "phase1-ai-brain-router-20261208" ]
   pull_request:
-    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3" ]
+    branches: [ "main", "nova-ai-completion", "nova-ai-agent-studio-phase2", "nova-ai-audio-fade-safety-phase3", "nova-ai-integrated-baseline" ]
   workflow_dispatch:
 
 permissions:
@@ -66,6 +66,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
+          disable-animations: true
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-load -no-snapshot-save -wipe-data -camera-back none -camera-front none
           script: |

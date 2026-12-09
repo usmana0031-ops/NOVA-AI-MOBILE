@@ -95,12 +95,44 @@ internal object PersonalMemoryStore {
         return lines.asReversed().joinToString("\n")
     }
 
+    private val searchStopWords = setOf(
+        "a", "an", "and", "are", "about", "do", "did", "for", "from", "how",
+        "i", "in", "is", "it", "me", "my", "of", "on", "or", "please", "say",
+        "tell", "that", "the", "this", "to", "was", "what", "when", "where",
+        "with", "you", "your", "meri", "mera", "mere", "mujhe", "mein", "main",
+        "ka", "ke", "ki", "ko", "hai", "ho", "tha", "thi", "aur", "par", "se"
+    )
+
+    private fun searchTerms(value: String): List<String> =
+        Regex("[\\p{L}\\p{N}]{2,}")
+            .findAll(value.lowercase(Locale.ROOT))
+            .map { it.value }
+            .filter { it !in searchStopWords }
+            .distinct()
+            .toList()
+
+    /** Returns relevant memories first, with recency used only as a tie-breaker. */
     fun search(memories: List<PersonalMemory>, query: String): List<PersonalMemory> {
-        val terms = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (terms.isEmpty()) return memories
-        return memories.filter { memory ->
-            val content = memory.content.lowercase(Locale.ROOT)
-            terms.any { term -> content.contains(term) }
-        }
+        val terms = searchTerms(query)
+        if (terms.isEmpty()) return memories.sortedByDescending { it.createdAt }
+        return memories.mapNotNull { memory ->
+            val contentTerms = searchTerms(memory.content).toSet()
+            val matched = terms.count { it in contentTerms }
+            if (matched == 0) null else {
+                val phraseBonus = if (memory.content.contains(query.trim(), ignoreCase = true)) 3 else 0
+                memory to (matched * 10 + phraseBonus)
+            }
+        }.sortedWith(
+            compareByDescending<Pair<PersonalMemory, Int>> { it.second }
+                .thenByDescending { it.first.createdAt }
+        ).map { it.first }
+    }
+
+    /** Selects query-relevant memories for the assistant prompt instead of blindly sending all entries. */
+    fun context(memories: List<PersonalMemory>, query: String): String {
+        val relevant = search(memories, query)
+        val selected = if (relevant.isNotEmpty()) relevant.take(12)
+            else memories.sortedByDescending { it.createdAt }.take(8)
+        return context(selected)
     }
 }

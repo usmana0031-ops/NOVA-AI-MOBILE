@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -522,7 +523,7 @@ private fun inspectAndroidProject(files: Map<String, String>): List<String> {
     duplicateTypes.forEach { (type, locations) ->
         report += "WARNING • Duplicate type declaration '" + type + "' found in: " + locations.joinToString() + "."
     }
-    val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\\n")
+    val allSource = (kotlinFiles.values + javaFiles.values).joinToString("\n")
     val secretPatterns = listOf(
         Regex("""(?i)\bsk-[A-Za-z0-9_-]{20,}\b"""),
         Regex("""(?i)(api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*["'][^"']{16,}["']""")
@@ -924,7 +925,9 @@ private fun NovaAiApp() {
     val restoredAgentRegistry = remember {
         AgentToolRegistry.personalAssistant(
             onCreateScenes = { _, _, _, _ -> "Restored action is review-only until explicitly run again." },
-            onSaveMemory = { "Restored memory action is review-only until explicitly run again." }
+            onSaveMemory = { "Restored memory action is review-only until explicitly run again." },
+            onReadProjectFile = { "Restored file-read action is review-only until explicitly approved again." },
+            onAnalyzeProject = { "Restored project-analysis action is review-only until explicitly approved again." }
         )
     }
     var agentTaskHistory by remember {
@@ -946,6 +949,7 @@ private fun NovaAiApp() {
         editor.apply()
     }
     var codeLabFiles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingProjectFileChange by remember { mutableStateOf<ProjectFileChangePreview?>(null) }
     var codeLabSelectedPath by rememberSaveable { mutableStateOf("") }
     var codeLabNotice by rememberSaveable { mutableStateOf("Open an assistant project bundle to edit its files here.") }
     var buildReport by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -2903,7 +2907,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 val userMessage = assistantPrompt.trim()
                                                 val previousHistory = assistantHistory
                                                 val reply = withContext(Dispatchers.IO) {
-                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory, PersonalMemoryStore.context(personalMemories))
+                                                    AiClient.assistantReply(endpoint, model, apiKey, userMessage, previousHistory, PersonalMemoryStore.context(personalMemories, userMessage))
                                                 }
                                                 assistantResult = reply
                                                 assistantHistory = (previousHistory + listOf(AssistantMessage("user", userMessage), AssistantMessage("assistant", reply))).takeLast(24)
@@ -2950,17 +2954,41 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                     try {
                                                         val brief = assistantResult.take(24_000)
                                                         val requestedScenes = sceneCountText.toIntOrNull()?.coerceIn(1, 60) ?: 20
-                                                        val proposal = withContext(Dispatchers.IO) {
-                                                            AiClient.proposePersonalTask(endpoint, model, apiKey, assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }, brief, requestedScenes, heroName, heroDescription)
-                                                        }
-                                                        val registry = AgentToolRegistry.personalAssistant({ _, _, _, _ -> "Awaiting owner approval." }, { "Awaiting owner approval." })
-                                                        pendingAgentPlan = AgentTaskPlanParser.parse(
-                                                            proposal,
-                                                            assistantPrompt.ifBlank { "Create Story Studio scenes from NOVA's response" },
-                                                            java.util.UUID.randomUUID().toString(),
-                                                            registry
+                                                        val originalRequest = assistantPrompt.ifBlank { "Prepare a safe local action from NOVA response" }
+                                                        val registry = AgentToolRegistry.personalAssistant(
+                                                            onCreateScenes = { _, _, _, _ -> "Awaiting owner approval." },
+                                                            onSaveMemory = { "Awaiting owner approval." },
+                                                            onReadProjectFile = { "Awaiting owner approval." },
+                                                            onAnalyzeProject = { "Awaiting owner approval." }
                                                         )
-                                                        assistantStatus = "Action proposal ready. Review the step, then explicitly approve it."
+                                                        val allowedToolIds = AgentTaskIntentRouter.allowedToolIds(originalRequest, registry)
+                                                        if (allowedToolIds.isEmpty()) {
+                                                            assistantStatus = AgentTaskIntentRouter.unsupportedMessage()
+                                                        } else {
+                                                            val proposal = withContext(Dispatchers.IO) {
+                                                                AiClient.proposePersonalTask(
+                                                                    endpoint, model, apiKey,
+                                                                    originalRequest,
+                                                                    brief, requestedScenes, heroName, heroDescription,
+                                                                    registry.promptCatalog(allowedToolIds)
+                                                                )
+                                                            }
+                                                            when (val result = AgentTaskPlanParser.parseProposal(
+                                                                proposal,
+                                                                originalRequest,
+                                                                java.util.UUID.randomUUID().toString(),
+                                                                registry,
+                                                                allowedToolIds
+                                                            )) {
+                                                                is AgentTaskProposalResult.Ready -> {
+                                                                    pendingAgentPlan = result.plan
+                                                                    assistantStatus = "Action proposal ready. Review the step, then explicitly approve it."
+                                                                }
+                                                                is AgentTaskProposalResult.Unsupported -> {
+                                                                    assistantStatus = result.reason
+                                                                }
+                                                            }
+                                                        }
                                                     } catch (e: Exception) {
                                                         assistantStatus = e.message ?: "Could not prepare a safe action proposal."
                                                     } finally { assistantBusy = false }
@@ -2982,7 +3010,7 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                         }
                                                     }
                                                     if (proposedPlan.status == AgentPlanStatus.AWAITING_OWNER_APPROVAL) {
-                                                        Text("No action runs until you approve. Review the exact action and every argument above. NOVA currently supports local Story Studio scene creation and saving a memory you explicitly asked it to remember.", color = Color(0xFFFFD166), fontSize = 11.sp)
+                                                        Text("No action runs until you approve. Review every action and argument. NOVA can create Story Studio scenes, save explicitly requested memories, read or audit the imported Code Lab workspace, and stage a file-edit preview. Applying an edit always requires a separate tap in Code Lab.", color = Color(0xFFFFD166), fontSize = 11.sp)
                                                         Button(
                                                         onClick = {
                                                             try {
@@ -3013,11 +3041,23 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                                         )
                                                                         prefs.edit().putString("personal_memories", PersonalMemoryStore.encode(personalMemories)).apply()
                                                                         "Saved this user-requested preference to NOVA's on-device personal memory."
+                                                                    },
+                                                                    onReadProjectFile = { path ->
+                                                                        ProjectWorkspaceTools.readTextFile(codeLabFiles, path)
+                                                                    },
+                                                                    onAnalyzeProject = {
+                                                                        inspectAndroidProject(codeLabFiles).joinToString("\\n")
+                                                                    },
+                                                                    onProposeProjectEdit = { path, content, summary ->
+                                                                        val preview = ProjectFileChangePreview.prepare(codeLabFiles, path, content, summary)
+                                                                        pendingProjectFileChange = preview
+                                                                        codeLabSelectedPath = path
+                                                                        "A preview is ready for $path. It has NOT been applied or saved. Open NOVA Code Lab, review the proposed content, then tap Apply this preview to workspace if you approve."
                                                                     }
                                                                 )
                                                                 val approved = AgentTaskEngine.approvePlan(
                                                                     proposedPlan,
-                                                                    setOf(AgentPermission.PROJECT_EDIT)
+                                                                    proposedPlan.requiredPermissions
                                                                 )
                                                                 var workingPlan = (approved as? AgentPolicyResult.Allowed)?.plan
                                                                     ?: throw IllegalStateException((approved as AgentPolicyResult.Blocked).reason)
@@ -3131,12 +3171,47 @@ Text("TIMELINE POSITION • ${SceneTimeline.formatDuration(clip.startMs)}", colo
                                                 Text("EDITING: $codeLabSelectedPath", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                 OutlinedTextField(
                                                     value = codeLabFiles[codeLabSelectedPath] ?: "",
-                                                    onValueChange = { edited -> codeLabFiles = codeLabFiles.toMutableMap().apply { put(codeLabSelectedPath, edited) } },
+                                                    onValueChange = { edited ->
+                                                        codeLabFiles = codeLabFiles.toMutableMap().apply { put(codeLabSelectedPath, edited) }
+                                                        if (pendingProjectFileChange?.path == codeLabSelectedPath) pendingProjectFileChange = null
+                                                    },
                                                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
                                                     label = { Text("Source code / file content") },
                                                     minLines = 10,
                                                     textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Color.White)
                                                 )
+                                            }
+                                            pendingProjectFileChange?.let { preview ->
+                                                if (preview.path == codeLabSelectedPath) {
+                                                    Divider(color = Color(0xFF344158))
+                                                    Text("AI EDIT PREVIEW • NOT APPLIED", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text(preview.summary, color = Color.White, fontSize = 12.sp)
+                                                    Text(
+                                                        ProjectFileChangePreview.previewText(preview),
+                                                        color = cyan,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                                                    )
+                                                    Button(
+                                                        onClick = {
+                                                            try {
+                                                                codeLabFiles = ProjectFileChangePreview.apply(codeLabFiles, preview)
+                                                                check(prefs.edit().putString("code_lab_files", JSONObject(codeLabFiles).toString()).commit()) {
+                                                                    "Could not save the approved project edit."
+                                                                }
+                                                                pendingProjectFileChange = null
+                                                                codeLabNotice = "Approved edit applied and saved to the local Code Lab workspace."
+                                                            } catch (e: Exception) {
+                                                                codeLabNotice = e.message ?: "Could not apply the preview. Create a fresh preview."
+                                                            }
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) { Text("Apply this preview to workspace") }
+                                                    OutlinedButton(
+                                                        onClick = { pendingProjectFileChange = null; codeLabNotice = "AI edit preview discarded." },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) { Text("Discard preview") }
+                                                }
                                             }
                                             OutlinedButton(onClick = {
                                                 prefs.edit().putString("code_lab_files", JSONObject(codeLabFiles).toString()).apply()
