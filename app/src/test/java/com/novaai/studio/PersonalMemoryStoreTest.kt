@@ -81,7 +81,7 @@ class PersonalMemoryStoreTest {
         assertTrue(!relevant.contains("General preference 15"))
         val fallback = PersonalMemoryStore.context(memories, "unmatched query terms")
         assertTrue(fallback.contains("General preference 15"))
-        assertTrue(!fallback.contains("General preference 1"))
+        assertTrue(!fallback.lines().contains("General preference 1"))
     }
 
     @Test fun ignoresCorruptSerializedData() {
